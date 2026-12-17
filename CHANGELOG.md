@@ -1,5 +1,32 @@
 # Journal des modifications
 
+## 0.3.0
+
+### Lecture à voix haute
+
+- **Bouton « Lire »** sur l'aperçu de projection : la diapo affichée (verset,
+  strophe, annonce, texte) est lue sur les haut-parleurs de ce poste, donc la
+  sono de l'église s'il y est branché. Un second appui arrête. Jamais de
+  lecture sans un clic de l'opérateur.
+- **Une vraie voix malgache** (MG-Voca), au choix **Vehivavy** (femme) ou
+  **Lehilahy** (homme) : les nombres, les dates et les heures sont dits en
+  malgache. Le texte malgache est reconnu tout seul ; les autres langues sont
+  lues par la voix du système quand il en propose une.
+- **Bibliothèque → Voix** : télécharger la voix (une seule fois : le moteur,
+  13 Mo sous Linux, puis la voix, 21 Mo), l'écouter, choisir la voix et la
+  vitesse, la supprimer. Rien n'est téléchargé sans un clic ; tout fonctionne
+  ensuite sans Internet.
+
+### Technique
+
+- Synthèse côté Rust avec la version officielle d'ONNX Runtime, chargée
+  dynamiquement et téléchargée avec la voix (empreinte SHA-256 vérifiée).
+  Mesuré sur un Celeron N4020 : 2,1 s de calcul pour 8,4 s de voix. Le
+  WebAssembly dans la webview a été écarté : sous WebKitGTK, sur un processeur
+  sans AVX, il ne démarrait pas.
+- Traitement du texte malgache transposé de mg-voca (Apache 2.0), vérifié
+  identique à l'original (même empreinte, mêmes jetons).
+
 ## 0.2.0
 
 ### ⚠ À lire avant de mettre à jour

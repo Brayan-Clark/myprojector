@@ -11,6 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use warp::http;
 use warp::Filter;
 
+mod voice;
+
 fn get_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let path = app.path().app_data_dir().map_err(|e| e.to_string())?;
     
@@ -1458,7 +1460,7 @@ const AUDIO_CACHE_DIR: &str = "_cache";
 /// Sous-dossiers autorisés pour la bibliothèque téléchargeable.
 fn safe_library_kind(kind: &str) -> Result<(), String> {
     match kind {
-        "docs" | "mofonaina" | "audio" => Ok(()),
+        "docs" | "mofonaina" | "audio" | "voices" => Ok(()),
         _ => Err(format!("Type de contenu invalide: {}", kind)),
     }
 }
@@ -1516,6 +1518,9 @@ fn host_allowed(kind: &str, host: &str) -> bool {
                 || host == "nybaiboly.net"
                 || host == "www.nybaiboly.net"
         }
+        // Voix de lecture (MG-Voca) : le modèle publié sur Hugging Face. Le
+        // fichier lui-même est servi par leur CDN, atteint par redirection.
+        "voices" => host == "huggingface.co",
         _ => github,
     }
 }
@@ -3726,7 +3731,12 @@ pub fn run() {
             cache_manifest,
             read_cached_manifest,
             update_install_kind,
-            releases_url
+            releases_url,
+            voice::voice_runtime_status,
+            voice::voice_runtime_install,
+            voice::voice_runtime_remove,
+            voice::voice_unload,
+            voice::mgvoca_synthesize
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

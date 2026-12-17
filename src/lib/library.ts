@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 export const DATA_BASE =
   "https://raw.githubusercontent.com/Brayan-Clark/adventools/data";
 
-export type LibraryKind = "docs" | "mofonaina" | "audio";
+export type LibraryKind = "docs" | "mofonaina" | "audio" | "voices";
 
 export interface DocCategory { id: string; title: string; icon?: string; color?: string; bg?: string }
 export interface DocDepartment { id: string; translations: Record<string, string> }

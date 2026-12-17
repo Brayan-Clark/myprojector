@@ -374,3 +374,31 @@ depuis un webview, et le Wi-Fi local couvre le besoin sans appairage.
 Voir [RELEASE.md](RELEASE.md). Principe côté application : on vérifie, on
 propose, on n'installe jamais tout seul. Une projection ne doit pas être
 interrompue par un redémarrage.
+
+---
+
+## 13. Lecture à voix haute (`src/lib/tts/`, `src-tauri/src/voice.rs`)
+
+Le texte malgache est transformé en jetons côté interface (`mgText.ts`,
+transposition du `mg_text.py` de mg-voca) ; Rust ne fait que passer ces jetons
+au modèle ONNX (`mgvoca_synthesize`) et rend les échantillons en binaire.
+`reader.ts` enchaîne les phrases (la suivante se calcule pendant que la
+précédente sonne) et les joue en Web Audio.
+
+**⚠ L'empreinte du traitement du texte est vérifiée par le modèle.** Toute
+modification de `mgText.ts` doit garder le même SHA-256 que l'original : c'est
+ce que vérifie `speech.test.ts`, avec des valeurs tirées du Python. Ne pas
+« mettre à jour » ces valeurs pour faire passer un test.
+
+**⚠ Pas de WebAssembly, pas de binaires précompilés de la crate `ort`.** Sur
+les Celeron sans AVX (le matériel typique des églises), WebKitGTK n'offre pas
+le SIMD WebAssembly, et sans SIMD la création de la session ne finit jamais ;
+les binaires d'`ort` utilisent AVX (« instruction illégale »). On charge donc
+dynamiquement (`load-dynamic`) la version officielle de Microsoft, téléchargée
+avec la voix dans `data/voices/runtime/`, version et empreinte figées dans
+`voice.rs`. Elle choisit ses instructions à l'exécution.
+
+Fichiers : `data/voices/mgvoca.onnx`, `data/voices/mgvoca.json`,
+`data/voices/runtime/<bibliothèque>`. Le téléchargement de la voix passe par
+`download_library_file` (type `voices`, hôte `huggingface.co` seulement).
+

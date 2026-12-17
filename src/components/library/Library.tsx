@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookMarked, BookOpen, Check, FileText, HardDrive, Headphones, History, Keyboard,
   Library as LibraryIcon, Music, RefreshCw, Save, Search, Smartphone, Stethoscope,
-  Sunrise, X,
+  Sunrise, X, AudioLines,
 } from "lucide-react";
 import { DocsSection } from "./DocsSection";
 import { MofonainaSection } from "./MofonainaSection";
@@ -16,10 +16,11 @@ import { BackupSection } from "./BackupSection";
 import { RemoteSection } from "./RemoteSection";
 import { HelpSection } from "./HelpSection";
 import { UpdateSection } from "./UpdateSection";
+import { VoiceSection } from "./VoiceSection";
 
 type SectionId =
   | "hymnes" | "bible" | "docs" | "mofonaina" | "sabbath" | "audio"
-  | "storage" | "diagnostic" | "history" | "backup" | "remote" | "update" | "help";
+  | "storage" | "diagnostic" | "history" | "backup" | "remote" | "update" | "help" | "voice";
 
 interface Section {
   id: SectionId;
@@ -108,6 +109,11 @@ const GROUPS: { title: string; sections: Section[] }[] = [
         id: "backup", label: "Sauvegarde", hint: "Profil", icon: Save,
         heading: "Sauvegarde",
         blurb: "Exporte tes réglages et tes agendas pour les retrouver sur un autre poste.",
+      },
+      {
+        id: "voice", label: "Voix", hint: "Lecture à voix haute", icon: AudioLines,
+        heading: "Lecture à voix haute",
+        blurb: "Une voix malgache pour lire un verset, une strophe ou une annonce sur les haut-parleurs de ce poste.",
       },
       {
         id: "remote", label: "Télécommande", hint: "Depuis le mobile", icon: Smartphone,
@@ -298,6 +304,7 @@ export function Library({ onClose, onLoadDb, onAddToPlaylist }: {
             {section === "backup" && <BackupSection />}
             {section === "remote" && <RemoteSection />}
             {section === "update" && <UpdateSection />}
+            {section === "voice" && <VoiceSection />}
             {section === "help" && <HelpSection />}
             {(section === "hymnes" || section === "bible") && (
               <ModulesSection category={section} search={search} onLoadDb={onLoadDb} />
