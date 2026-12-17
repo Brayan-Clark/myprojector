@@ -76,6 +76,7 @@ const bumpJson = (path, apply) => {
 };
 
 bumpJson("package.json", (d) => { d.version = version; });
+bumpJson("package-lock.json", (d) => { d.version = version; d.packages[""].version = version; });
 bumpJson("src-tauri/tauri.conf.json", (d) => { d.version = version; });
 
 const cargoPath = join(root, "src-tauri/Cargo.toml");
@@ -97,10 +98,10 @@ try {
 console.log(`Version ${version} écrite dans package.json, tauri.conf.json et Cargo.toml.`);
 
 // --- Commit, tag, push ------------------------------------------------------
-run("git", ["add", "package.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]);
+run("git", ["add", "package.json", "package-lock.json", "src-tauri/tauri.conf.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock"]);
 run("git", ["commit", "-m", `release: ${tag}`]);
 run("git", ["tag", "-a", tag, "-m", `MyProjector ${version}`]);
-run("git", ["push", "origin", branch, "--follow-tags"], { stdio: "inherit" });
+run("git", ["push", "--atomic", "origin", branch, "refs/tags/" + tag], { stdio: "inherit" });
 
 console.log(`
 ✓ ${tag} publié sur la branche ${branch}.

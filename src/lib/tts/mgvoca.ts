@@ -16,6 +16,7 @@
 // Voix entraînées sur Afrivoice Malagasy (Digital Umuganda, CC BY 4.0) ;
 // moteur tiny-voca / mg-voca (Apache 2.0).
 // ---------------------------------------------------------------------------
+import type { Voice } from "./catalog";
 import { invoke } from "@tauri-apps/api/core";
 import { cleanUrl } from "../media";
 import { downloadFile, listInstalled, removeInstalled } from "../library";
@@ -80,16 +81,15 @@ export async function downloadMgVoca(): Promise<void> {
 
 export async function removeMgVoca(): Promise<void> {
   await invoke("voice_unload").catch(() => {});
-  await removeInstalled("voices", MODEL.name).catch(() => {});
-  await removeInstalled("voices", CONFIG.name).catch(() => {});
-  await invoke("voice_runtime_remove").catch(() => {});
+  await removeInstalled("voices", MODEL.name);
+  await removeInstalled("voices", CONFIG.name);
 }
 
 export const mgVocaSampleRate = async () => SAMPLE_RATE;
 
 // Jetons d'une phrase → échantillons calculés par Rust.
-async function runModel(ids: number[], stress: number[], speaker: 0 | 1, rate: number): Promise<Float32Array> {
-  const buf = await invoke<ArrayBuffer>("mgvoca_synthesize", { tokens: ids, stress, speaker, speed: rate });
+async function runModel(ids: number[], stress: number[], speaker: 0 | 1, rate: number, model?: Voice): Promise<Float32Array> {
+  const buf = await invoke<ArrayBuffer>("mgvoca_synthesize", { tokens: ids, stress, speaker, speed: rate, id: model?.id, sha256: model?.sha256 });
   return new Float32Array(buf);
 }
 
@@ -97,7 +97,7 @@ async function runModel(ids: number[], stress: number[], speaker: 0 | 1, rate: n
  * Une phrase → échantillons (Float32, 24 kHz), ou null si rien à prononcer.
  * Trop longue pour le modèle : coupée à l'espace la plus proche du milieu.
  */
-export async function synthesizeMg(sentence: string, speaker: 0 | 1 = 0, rate = 1): Promise<Float32Array | null> {
+export async function synthesizeMg(sentence: string, speaker: 0 | 1 = 0, rate = 1, model?: Voice): Promise<Float32Array | null> {
   const maxTokens = 350;
   let text = sentence.trim();
   if (!text) return null;
@@ -115,15 +115,15 @@ export async function synthesizeMg(sentence: string, speaker: 0 | 1 = 0, rate = 
     for (let i = 1; i < sentence.length - 1; i += 1) if (/\s/.test(sentence[i])) spaces.push(i);
     if (!spaces.length) return null;
     const cut = spaces.reduce((a, b) => (Math.abs(b - mid) < Math.abs(a - mid) ? b : a));
-    const a = await synthesizeMg(sentence.slice(0, cut), speaker, rate);
-    const b = await synthesizeMg(sentence.slice(cut), speaker, rate);
+    const a = await synthesizeMg(sentence.slice(0, cut), speaker, rate, model);
+    const b = await synthesizeMg(sentence.slice(cut), speaker, rate, model);
     if (!a || !b) return a || b;
     const both = new Float32Array(a.length + b.length);
     both.set(a);
     both.set(b, a.length);
     return both;
   }
-  let pcm = await runModel(p.ids, p.stress, speaker, rate);
+  let pcm = await runModel(p.ids, p.stress, speaker, rate, model);
   // Le modèle ajoute parfois près d'une seconde de silence aux bords.
   let first = -1;
   let last = -1;

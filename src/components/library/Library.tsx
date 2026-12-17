@@ -113,7 +113,7 @@ const GROUPS: { title: string; sections: Section[] }[] = [
       {
         id: "voice", label: "Voix", hint: "Lecture à voix haute", icon: AudioLines,
         heading: "Lecture à voix haute",
-        blurb: "Une voix malgache pour lire un verset, une strophe ou une annonce sur les haut-parleurs de ce poste.",
+        blurb: "Télécharge des voix et choisis celle qui lira les diapositives hors ligne.",
       },
       {
         id: "remote", label: "Télécommande", hint: "Depuis le mobile", icon: Smartphone,
@@ -195,7 +195,7 @@ export function Library({ onClose, onLoadDb, onAddToPlaylist }: {
   }, [onClose, current.searchable]);
 
   return (
-    <div className="fixed inset-0 z-[200] flex flex-col bg-[#1a1b1e]">
+    <div id="projector-library" className="fixed inset-0 z-[200] flex flex-col bg-[#1a1b1e]">
       {/* En-tête */}
       <header className="flex shrink-0 items-center gap-4 border-b border-white/5 bg-gradient-to-b from-[#1e1f22] to-[#1a1b1e] px-6 py-3.5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#5865f2]/15">

@@ -1,5 +1,24 @@
 # Journal des modifications
 
+## 0.4.0
+
+### Lecture et projection
+
+- Dans **Bibliothèque → Voix**, explorez les modèles Piper, MMS et MG-Voca. Le catalogue recherche les nouveautés à l’ouverture, au plus une fois par jour si la connexion fonctionne. Seules les voix choisies sont téléchargées.
+- À côté de **Lire**, choisissez une voix et mémorisez-la par contenu, livre, recueil, traduction ou langue. Le mode automatique estime la langue du texte.
+- **Alt + V** lit la diapo projetée ou arrête la lecture. **Alt + Maj + V** continue jusqu’à la fin du chapitre ou du contenu. Le menu permet aussi de lire un livre biblique entier et fait défiler la projection avec la voix.
+- Les listes déroulantes utilisent les couleurs du thème sombre.
+
+### Télécommande
+
+- **Bibliothèque → Télécommande** permet de créer un réseau Wi-Fi temporaire sur les PC compatibles Windows et Linux, même sans routeur. Le démarrage peut interrompre la connexion Wi-Fi en cours.
+- Le code de télécommande est renouvelé à chaque activation. Il ne figure plus dans les adresses ni les journaux. Après dix codes incorrects en une minute, l’accès est temporairement suspendu. Rechargez la page du téléphone après la mise à jour.
+- Les adresses IPv4 sont affichées sur Windows, Linux et macOS. Le service reste en HTTP et doit être utilisé sur un réseau de confiance.
+
+### Maintenance
+
+- Mise à jour des dépendances, retrait de permissions inutilisées et réduction des lectures disque pendant la synthèse d’un chapitre.
+
 ## 0.3.0
 
 ### Lecture à voix haute

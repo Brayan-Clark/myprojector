@@ -12,6 +12,7 @@ use warp::http;
 use warp::Filter;
 
 mod voice;
+mod hotspot;
 
 fn get_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let path = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -113,7 +114,7 @@ fn ffmpeg_path() -> Option<PathBuf> {
 
 fn ffprobe_path() -> Option<PathBuf> {
     let ff = ffmpeg_path()?;
-    if ff == PathBuf::from("ffmpeg") {
+    if ff == Path::new("ffmpeg") {
         if Command::new("ffprobe").arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
             return Some(PathBuf::from("ffprobe"));
         }
@@ -507,7 +508,7 @@ fn fetch_hymns_blocking(app_handle: &tauri::AppHandle, db_name: &str) -> Result<
     // sinon SQLite renvoie une erreur et le recueil entier ne se charge plus.
     let has_playbacks = conn
         .prepare("SELECT * FROM adventiste_cantique LIMIT 0")
-        .map(|st| st.column_names().iter().any(|c| *c == "c_playbacks"))
+        .map(|st| st.column_names().any(|c| c == "c_playbacks"))
         .unwrap_or(false);
 
     let sql = if has_playbacks {
@@ -558,12 +559,19 @@ pub struct BibleVerse {
 async fn fetch_bible(app_handle: tauri::AppHandle, db_name: String) -> Result<Vec<Song>, String> {
     safe_component(&db_name)?;
     // The whole Bible is ~31k verses; do this off the UI/IPC thread.
-    tauri::async_runtime::spawn_blocking(move || fetch_bible_blocking(&app_handle, &db_name))
+    tauri::async_runtime::spawn_blocking(move || fetch_bible_blocking(&app_handle, &db_name, None))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn fetch_bible_blocking(app_handle: &tauri::AppHandle, db_name: &str) -> Result<Vec<Song>, String> {
+#[tauri::command]
+async fn fetch_book(app_handle: tauri::AppHandle, db_name: String, book: String) -> Result<Vec<Song>, String> {
+    safe_component(&db_name)?;
+    tauri::async_runtime::spawn_blocking(move || fetch_bible_blocking(&app_handle, &db_name, Some(&book)))
+        .await.map_err(|e| e.to_string())?
+}
+
+fn fetch_bible_blocking(app_handle: &tauri::AppHandle, db_name: &str, book: Option<&str>) -> Result<Vec<Song>, String> {
     let mut db_path = get_data_root(app_handle)?;
     db_path.push("data");
     db_path.push("bible");
@@ -584,6 +592,7 @@ fn fetch_bible_blocking(app_handle: &tauri::AppHandle, db_name: &str) -> Result<
         SELECT b.long_name, v.chapter, v.verse, v.text, b.short_name, v.book_number
         FROM verses v
         JOIN books b ON v.book_number = b.book_number
+        WHERE ?1 IS NULL OR b.long_name = ?1
         ORDER BY v.book_number, v.chapter, v.verse
     ",
         )
@@ -593,14 +602,24 @@ fn fetch_bible_blocking(app_handle: &tauri::AppHandle, db_name: &str) -> Result<
     let mut current_abbr: Option<String> = None;
     let mut current_book_no: Option<i32> = None;
     // Rang du livre en cours (1..66), incrémenté à chaque changement de livre.
-    let mut current_index: i32 = 0;
+    let mut current_index: i32 = match book {
+        Some(name) => conn.query_row(
+            "SELECT count(DISTINCT book_number) FROM verses WHERE book_number < (SELECT book_number FROM books WHERE long_name = ?1)",
+            [name], |row| row.get(0)).map_err(|e| e.to_string())?,
+        None => 0,
+    };
     let mut current_chapter = 0;
     let mut current_title = String::new();
     let mut current_content = String::new();
-    let mut current_id = 0;
+    let mut current_id = match book {
+        Some(name) => conn.query_row(
+            "SELECT count(*) FROM (SELECT DISTINCT book_number, chapter FROM verses WHERE book_number < (SELECT book_number FROM books WHERE long_name = ?1))",
+            [name], |row| row.get::<_, i32>(0)).map_err(|e| e.to_string())?,
+        None => 0,
+    };
     let mut songs = Vec::new();
 
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+    let mut rows = stmt.query([book]).map_err(|e| e.to_string())?;
 
     while let Some(row) = rows.next().map_err(|e| e.to_string())? {
         let book_name: String = row.get(0).map_err(|e| e.to_string())?;
@@ -1518,7 +1537,7 @@ fn host_allowed(kind: &str, host: &str) -> bool {
                 || host == "nybaiboly.net"
                 || host == "www.nybaiboly.net"
         }
-        // Voix de lecture (MG-Voca) : le modèle publié sur Hugging Face. Le
+        // Voix de lecture publiées sur Hugging Face. Le
         // fichier lui-même est servi par leur CDN, atteint par redirection.
         "voices" => host == "huggingface.co",
         _ => github,
@@ -1568,6 +1587,10 @@ async fn download_library_file(
     }
 
     let total = response.content_length().unwrap_or(0);
+    let limit = if kind == "voices" {
+        if filename.ends_with(".json") { 4 * 1024 * 1024 } else { 512 * 1024 * 1024 }
+    } else { u64::MAX };
+    if total > limit { return Err("Fichier de voix trop volumineux".into()); }
     let dest_path = dir.join(&filename);
     // Fichier temporaire : un téléchargement interrompu ne laisse jamais un
     // fichier tronqué qui passerait pour installé.
@@ -1577,6 +1600,11 @@ async fn download_library_file(
     let mut last_emit: u64 = 0;
 
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if received + chunk.len() as u64 > limit {
+            drop(file);
+            let _ = fs::remove_file(&tmp_path);
+            return Err("Fichier de voix trop volumineux".into());
+        }
         file.write_all(&chunk).map_err(|e| e.to_string())?;
         received += chunk.len() as u64;
         // On n'émet qu'environ tous les 256 Ko : sinon l'IPC sature l'interface.
@@ -1759,25 +1787,54 @@ fn set_remote_state(state: String) -> Result<(), String> {
 }
 
 /// Code d'appairage à 6 chiffres, tiré de la source aléatoire du système.
-fn generate_code() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let n = std::collections::hash_map::RandomState::new().build_hasher().finish();
-    format!("{:06}", n % 1_000_000)
+fn generate_code() -> Result<String, String> {
+    let mut bytes = [0u8; 4];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    Ok(format!("{:06}", u32::from_le_bytes(bytes) % 1_000_000))
 }
 
-/// Adresses IPv4 locales, pour afficher l'URL à saisir sur le téléphone.
+/// Inclut aussi les interfaces virtuelles Wi-Fi Direct sous Windows.
 fn local_addresses() -> Vec<String> {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(out) = Command::new("hostname").arg("-I").output() {
-            return String::from_utf8_lossy(&out.stdout)
-                .split_whitespace()
-                .filter(|a| a.contains('.') && !a.starts_with("127."))
-                .map(|a| a.to_string())
-                .collect();
+    let mut addresses = Vec::new();
+    for interface in if_addrs::get_if_addrs().unwrap_or_default() {
+        if let std::net::IpAddr::V4(ip) = interface.ip() {
+            if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() {
+                addresses.push(ip);
+            }
         }
     }
-    Vec::new()
+    addresses.sort_by_key(|ip| {
+        let [a,b,c,_] = ip.octets();
+        (if (a,b) == (10,42) || (a,b,c) == (192,168,137) { 0 } else if ip.is_private() { 1 } else { 2 }, *ip)
+    });
+    addresses.dedup();
+    addresses.into_iter().map(|ip| ip.to_string()).collect()
+}
+
+#[derive(Default)]
+struct PairingAttempts {
+    failures: Vec<std::time::Instant>,
+}
+
+impl PairingAttempts {
+    fn check(&mut self, given: &str, expected: &str) -> bool {
+        self.failures.retain(|at| at.elapsed().as_secs() < 60);
+        if self.failures.len() >= 10 { return false; }
+        if given == expected { return true; }
+        self.failures.push(std::time::Instant::now());
+        false
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn pairing_limit_expires() {
+    let mut attempts = PairingAttempts::default();
+    assert!(attempts.check("123456", "123456"));
+    for _ in 0..10 { assert!(!attempts.check("000000", "123456")); }
+    assert!(!attempts.check("123456", "123456"));
+    attempts.failures.iter_mut().for_each(|t| *t -= std::time::Duration::from_secs(61));
+    assert!(attempts.check("123456", "123456"));
 }
 
 const REMOTE_PAGE: &str = r##"<!doctype html><html lang="fr"><head>
@@ -1839,19 +1896,27 @@ button:active{background:#5865f2}
 <script>
 var i=document.getElementById('code'),m=document.getElementById('msg');
 var t=document.getElementById('t'),st=document.getElementById('s'),dot=document.getElementById('dot');
-i.value=localStorage.getItem('c')||'';
-i.oninput=function(){localStorage.setItem('c',i.value)};
+localStorage.removeItem('c');
+var refused=false;
+i.oninput=function(){refused=false;m.textContent=''};
+function request(path,method){
+  return fetch(path,{method:method,headers:{'X-Projector-Code':i.value},cache:'no-store'}).then(function(r){
+    if(!r.ok){refused=true;m.textContent='Code refusé. Après 10 erreurs, patientez une minute.'}
+    return r;
+  });
+}
 function cmd(a){
   if(i.value.length!==6){m.textContent="Entrez le code affiché sur l'ordinateur";return}
-  fetch('/cmd/'+i.value+'/'+a).then(function(r){
-    m.textContent=r.ok?'':'Code refusé';
+  request('/cmd/'+a,'POST').then(function(r){
+    if(r.ok)m.textContent='';
     if(r.ok&&navigator.vibrate)navigator.vibrate(20);
     setTimeout(poll,250);
   }).catch(function(){m.textContent='Hors de portée'});
 }
 function poll(){
-  if(i.value.length!==6)return;
-  fetch('/state/'+i.value).then(function(r){return r.json()}).then(function(d){
+  if(i.value.length!==6||refused)return;
+  request('/state','GET').then(function(r){return r.ok?r.json():null}).then(function(d){
+    if(!d)return;
     dot.className=d.live?'on':'';
     st.textContent=d.live?(d.base?'Écran d\'accueil':'En direct'):'Projection coupée';
     t.textContent=d.title||'—';
@@ -1893,6 +1958,7 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
                 let _ = tx.send(());
             }
         }
+        if let Ok(mut code) = remote_code_slot().lock() { code.clear(); }
         return Ok(current_remote_status(false));
     }
 
@@ -1902,7 +1968,10 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
     }
 
     // Nouveau code à chaque activation : un ancien code ne rouvre jamais l'accès.
-    let code = generate_code();
+    let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, REMOTE_PORT))
+        .map_err(|e| format!("Port de la télécommande indisponible : {e}"))?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let code = generate_code()?;
     if let Ok(mut c) = remote_code_slot().lock() {
         *c = code.clone();
     }
@@ -1924,11 +1993,16 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
             let page = warp::path::end()
                 .map(|| warp::reply::html(REMOTE_PAGE));
 
-            let expected = code.clone();
-            let cmd = warp::path!("cmd" / String / String)
-                .map(move |given: String, action: String| {
-                    // Code exigé à chaque commande.
-                    if given != expected {
+            let attempts = std::sync::Arc::new(Mutex::new(PairingAttempts::default()));
+            let auth = warp::header::optional::<String>("x-projector-code")
+                .map(move |given: Option<String>| {
+                    let Some(given) = given else { return false; };
+                    remote_code_slot().lock().is_ok_and(|current| *current == code)
+                        && attempts.lock().is_ok_and(|mut a| a.check(&given, &code))
+                });
+            let cmd = warp::path!("cmd" / String).and(warp::post()).and(auth.clone())
+                .map(move |action: String, authorized: bool| {
+                    if !authorized {
                         return warp::reply::with_status("code refusé", warp::http::StatusCode::FORBIDDEN);
                     }
                     // Liste blanche stricte : rien d'autre ne passe.
@@ -1945,9 +2019,8 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
 
             // État courant : lu par la page du téléphone toutes les 2 s.
             // Protégé par le même code que les commandes.
-            let expected_state = code.clone();
-            let state = warp::path!("state" / String).map(move |given: String| {
-                if given != expected_state {
+            let state = warp::path!("state").and(warp::get()).and(auth).map(move |authorized: bool| {
+                if !authorized {
                     return warp::reply::with_status(
                         String::from("{}"), warp::http::StatusCode::FORBIDDEN,
                     );
@@ -1956,12 +2029,13 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
                 warp::reply::with_status(body, warp::http::StatusCode::OK)
             });
 
-            let routes = page.or(cmd).or(state);
-            println!("Télécommande active sur le port {} (code {})", REMOTE_PORT, code);
+            let routes = page.or(cmd).or(state)
+                .with(warp::reply::with::header("cache-control", "no-store"))
+                .with(warp::reply::with::header("x-frame-options", "DENY"));
+            let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
             // `graceful` reçoit le signal d'extinction envoyé par set_remote_enabled(false).
             warp::serve(routes)
-                .bind(([0, 0, 0, 0], REMOTE_PORT))
-                .await
+                .incoming(listener)
                 .graceful(async { let _ = rx.await; })
                 .run()
                 .await;
@@ -2513,7 +2587,7 @@ fn update_install_kind() -> String {
         if std::env::var_os("APPIMAGE").is_some() {
             return "auto".to_string();
         }
-        return "manual".to_string();
+        "manual".to_string()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -3506,7 +3580,6 @@ pub fn run() {
                     
                     // On ne sert QUE le dossier AppData pour plus de stabilité
                     let fs_route = host_ok
-                        .clone()
                         .and(warp::path("fs"))
                         .and(warp::fs::dir(_app_data_path));
 
@@ -3622,7 +3695,6 @@ pub fn run() {
                 });
             }
         })
-        .plugin(tauri_plugin_fs::init())
         // Mise à jour : le plugin ne fait que VERIFIER et télécharger sur
         // demande explicite. Rien ne s'installe sans l'accord de l'utilisateur
         // (voir `src/lib/updater.ts`) — on ne redémarre pas une machine en
@@ -3630,7 +3702,6 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
         .on_window_event(|window, event| {
             // Fix for Linux Camera Permissions - Robust handling for ALL windows
@@ -3670,18 +3741,14 @@ pub fn run() {
                 }
             }
 
-            match event {
-                tauri::WindowEvent::CloseRequested { .. } => {
-                    if window.label() == "main" {
-                        window.app_handle().exit(0);
-                    }
-                }
-                _ => {}
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. }) && window.label() == "main" {
+                window.app_handle().exit(0);
             }
         })
         .invoke_handler(tauri::generate_handler![
             fetch_hymns,
             fetch_bible,
+            fetch_book,
             search_bible,
             fetch_parallel_verse,
             check_embeddable,
@@ -3723,6 +3790,7 @@ pub fn run() {
             history_recent,
             history_top,
             history_clear,
+            hotspot::hotspot,
             remote_status,
             set_remote_enabled,
             set_remote_state,
@@ -3736,8 +3804,13 @@ pub fn run() {
             voice::voice_runtime_install,
             voice::voice_runtime_remove,
             voice::voice_unload,
+            voice::voice_hub,
+            voice::catalog_synthesize,
             voice::mgvoca_synthesize
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) { hotspot::cleanup(); }
+        });
 }

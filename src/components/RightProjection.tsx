@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { Star, AlertCircle, AlertTriangle, Presentation, MonitorOff, Headphones, Youtube, Globe, FileText, Camera, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Film, Gauge, Volume2, Square } from 'lucide-react';
-import { readAloud, stopReading, onReadingChange, readPrefs } from '../lib/tts/reader';
+import { Star, AlertCircle, AlertTriangle, Presentation, MonitorOff, Headphones, Youtube, Globe, FileText, Camera, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Film, Gauge } from 'lucide-react';
+import { ReadingControls } from './ReadingControls';
+import { isTextual } from '../lib/items';
 import { slideTextForSpeech } from '../lib/tts/speech';
 import { cleanUrl } from '../lib/media';
 import { PdfViewer } from './lazy';
@@ -23,7 +24,7 @@ export function RightProjection({
   setIsBaseScreenProjected, ticker, clock, isContentHidden, isCameraActive, selectedCamera, currentTime,
   overlayColor,
   projectedPdfPage, commandProjectedPage, projectedNumPages, setProjectedNumPages,
-  width, bgFilters, header, transition, parallels, parallelStyle, onShrinkText, slideSplit, onPlaySlideVideo
+  width, bgFilters, header, transition, parallels, parallelStyle, onShrinkText, slideSplit, onPlaySlideVideo, loadBook, onReadSlide
 }: any) {
   const isProjectedPdf = projectedSong?.type === 'document' && /\.pdf(\?.*)?$/i.test(projectedSong?.lyrics || "");
 
@@ -31,16 +32,10 @@ export function RightProjection({
     const total = projectedNumPages || 1;
     commandProjectedPage?.(Math.min(Math.max(1, next), total));
   };
-  const [projectedLines, setProjectedLines] = useState<string[]>([]);
-  // Lecture à voix haute de la diapo projetée (bouton « Lire » de l'aperçu).
-  const [reading, setReading] = useState(false);
-  const [readNote, setReadNote] = useState<string | null>(null);
-  useEffect(() => onReadingChange(setReading), []);
-  useEffect(() => {
-    if (!readNote) return undefined;
-    const t = setTimeout(() => setReadNote(null), 6000);
-    return () => clearTimeout(t);
-  }, [readNote]);
+  const projectedLines = useMemo<string[]>(() => {
+    if (!projectedSong) return [];
+    return getSlides(projectedSong, slideSplit)[projectedVerseIdx]?.split('\n') || [];
+  }, [projectedSong, projectedVerseIdx, slideSplit]);
 
   // La vignette est en 16/9 : sa hauteur découle de la largeur de la colonne.
   // C'est l'échelle qui permet de reproduire fidèlement des tailles exprimées
@@ -124,8 +119,8 @@ export function RightProjection({
 
   useEffect(() => {
     if (activeSong) {
-      let startIdx = 0;
-      if (activeSong.startVerse) {
+      let startIdx = activeSong === projectedSong ? Math.max(0, projectedVerseIdx) : 0;
+      if (activeSong.startVerse && activeSong !== projectedSong) {
         const foundIdx = verses.findIndex((v: string) => v.trim().startsWith(activeSong.startVerse));
         if (foundIdx !== -1) startIdx = foundIdx;
       }
@@ -138,16 +133,6 @@ export function RightProjection({
     }
   }, [activeSong]);
   
-  useEffect(() => {
-    if (projectedSong) {
-      const pVerses = getSlides(projectedSong, slideSplit);
-      const lines = pVerses[projectedVerseIdx]?.split('\n') || [];
-      setProjectedLines(lines);
-    } else {
-      setProjectedLines([]);
-    }
-  }, [projectedSong, projectedVerseIdx, slideSplit]);
-
   // Auto-scroll the list to keep the selection visible
   useEffect(() => {
     if (activeVerseIdx !== -1) {
@@ -701,25 +686,11 @@ export function RightProjection({
 
          {/* Lire la diapo projetée à voix haute — toujours sur un clic de
              l'opérateur, sur les haut-parleurs de ce poste. */}
-         {!isBaseScreenProjected && !isProjectedPdf && displayLines.some((l: string) => l.trim()) && (
-            <button
-               className={`absolute left-2 z-[70] flex items-center gap-1.5 rounded border px-2 py-1 text-[9px] font-black text-white shadow-lg transition ${
-                  slideVideoHere ? 'bottom-9' : 'bottom-2'
-               } ${reading ? 'border-pink-400 bg-pink-500/80 hover:bg-pink-500' : 'border-white/20 bg-black/70 hover:bg-black/90'}`}
-               title={reading ? 'Arrêter la lecture' : 'Lire cette diapo à voix haute (voix malgache, ou voix du système)'}
-               onClick={async () => {
-                  if (reading) return stopReading();
-                  const { speaker, rate } = readPrefs();
-                  const res = await readAloud(slideTextForSpeech(displayLines), { speaker, rate });
-                  if (res === 'mg-missing') setReadNote('Texte malgache : téléchargez d’abord la voix (Bibliothèque → Voix).');
-                  if (res === 'no-voice') setReadNote('Aucune voix du système pour cette langue sur ce poste.');
-               }}
-            >
-               {reading ? <><Square size={10} /> ARRÊTER</> : <><Volume2 size={11} /> LIRE</>}
-            </button>
-         )}
-         {readNote && (
-            <div className="absolute bottom-9 left-2 right-2 z-[71] rounded bg-black/90 px-2 py-1 text-[9px] text-amber-300 shadow-lg">{readNote}</div>
+         {!isBaseScreenProjected && projectedSong && isTextual(projectedSong) && displayLines.some(l => l.trim()) && (
+            <ReadingControls
+               index={projectedVerseIdx} split={slideSplit} project={onReadSlide} loadBook={loadBook}
+               item={projectedSong} text={slideTextForSpeech(displayLines)}
+            />
          )}
 
          {/* LIVE indicator */}

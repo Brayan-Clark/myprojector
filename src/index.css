@@ -15,6 +15,25 @@
 }
 
 @layer base {
+  /* Le menu natif peut recevoir le fond clair du système dans la WebView. */
+  select {
+    color-scheme: dark;
+    color: #f3f4f6;
+    background-color: #1e1f22;
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
+  }
+  select option, select optgroup {
+    color: #f3f4f6;
+    background-color: #232428;
+  }
+  select option:checked {
+    color: white;
+    background-color: #4752c4;
+  }
+  select option:disabled { color: #9ca3af; }
+
   body {
     @apply bg-discord-mid text-gray-200 font-inter m-0 p-0 overflow-hidden h-screen select-none;
   }

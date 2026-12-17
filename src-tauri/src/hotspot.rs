@@ -1,0 +1,307 @@
+//! Réseau local temporaire. Seule la session créée par ce processus peut être arrêtée.
+use serde::Serialize;
+use std::sync::Mutex;
+
+#[derive(Clone, Serialize)]
+pub struct Info {
+    ssid: String,
+    password: String,
+}
+
+struct Session {
+    info: Info,
+    network: platform::Network,
+}
+
+static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
+
+fn credentials() -> Result<Info, String> {
+    let mut bytes = [0u8; 20];
+    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
+    let alphabet = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let key: String = bytes
+        .iter()
+        .map(|n| alphabet[(n & 31) as usize] as char)
+        .collect();
+    Ok(Info {
+        ssid: format!("MyProjector-{}", &key[..4]),
+        password: key[4..].into(),
+    })
+}
+
+fn update(enabled: Option<bool>) -> Result<Option<Info>, String> {
+    let mut slot = ACTIVE.lock().map_err(|e| e.to_string())?;
+    if let Some(session) = slot.as_ref() {
+        if enabled == Some(false) || !session.network.running()? {
+            session.network.stop()?;
+            *slot = None;
+        }
+    }
+    if enabled == Some(true) && slot.is_none() {
+        let info = credentials()?;
+        let network = platform::start(&info)?;
+        *slot = Some(Session { info, network });
+    }
+    Ok(slot.as_ref().map(|s| s.info.clone()))
+}
+
+pub fn cleanup() {
+    let _ = update(Some(false));
+}
+
+#[tauri::command]
+pub async fn hotspot(enabled: Option<bool>) -> Result<Option<Info>, String> {
+    tauri::async_runtime::spawn_blocking(move || update(enabled))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use super::Info;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    pub struct Network {
+        profile: String,
+        device: String,
+        previous: String,
+    }
+
+    fn nm(args: &[&str], secret: Option<&str>) -> Result<String, String> {
+        let mut process = Command::new("nmcli")
+            .env("LC_ALL", "C")
+            .args(["--wait", "15", "--terse", "--escape", "no"])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|_| "NetworkManager et nmcli sont nécessaires.")?;
+        if let Some(password) = secret {
+            // Le secret ne figure ni dans les arguments du processus ni dans un fichier.
+            if let Some(mut stdin) = process.stdin.take() {
+                let _ = writeln!(stdin, "802-11-wireless-security.psk:{password}");
+            }
+        }
+        let output = process.wait_with_output().map_err(|e| e.to_string())?;
+        if !output.status.success() {
+            return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    }
+
+    fn field(device: &str, name: &str) -> Result<String, String> {
+        nm(&["-g", name, "device", "show", device], None)
+    }
+
+    pub fn start(info: &Info) -> Result<Network, String> {
+        let devices = nm(&["-f", "DEVICE,TYPE,STATE", "device", "status"], None)?;
+        let mut choices: Vec<_> = devices
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.split(':');
+                let dev = parts.next()?;
+                if parts.next()? != "wifi" {
+                    return None;
+                }
+                let state = parts.next()?;
+                if !matches!(state, "disconnected" | "connected") {
+                    return None;
+                }
+                Some((state == "connected", dev))
+            })
+            .collect();
+        choices.sort();
+        let (_,device) = choices.into_iter().find(|(_,dev)| {
+            field(dev,"WIFI-PROPERTIES.AP").as_deref()==Ok("yes")
+        }).ok_or("Activez le Wi-Fi. Une carte compatible point d’accès (AP) gérée par NetworkManager est nécessaire.")?;
+        let previous = field(device, "GENERAL.CON-UUID")?;
+        let mut id = [0u8; 16];
+        getrandom::fill(&mut id).map_err(|e| e.to_string())?;
+        id[6] = (id[6] & 0x0f) | 0x40;
+        id[8] = (id[8] & 0x3f) | 0x80;
+        let hex = format!("{:032x}", u128::from_be_bytes(id));
+        let network = Network {
+            profile: format!(
+                "{}-{}-{}-{}-{}",
+                &hex[..8],
+                &hex[8..12],
+                &hex[12..16],
+                &hex[16..20],
+                &hex[20..]
+            ),
+            device: device.into(),
+            previous,
+        };
+        nm(
+            &[
+                "connection",
+                "add",
+                "save",
+                "no",
+                "type",
+                "wifi",
+                "ifname",
+                device,
+                "con-name",
+                &info.ssid,
+                "connection.uuid",
+                &network.profile,
+                "autoconnect",
+                "no",
+                "ssid",
+                &info.ssid,
+                "802-11-wireless.mode",
+                "ap",
+                "802-11-wireless.band",
+                "bg",
+                "wifi-sec.key-mgmt",
+                "wpa-psk",
+                "wifi-sec.proto",
+                "rsn",
+                "wifi-sec.psk-flags",
+                "2",
+                "ipv4.method",
+                "shared",
+                "ipv6.method",
+                "disabled",
+            ],
+            None,
+        )?;
+        if let Err(e) = nm(
+            &[
+                "connection",
+                "up",
+                "uuid",
+                &network.profile,
+                "ifname",
+                device,
+                "passwd-file",
+                "/dev/stdin",
+            ],
+            Some(&info.password),
+        ) {
+            let _ = network.stop();
+            return Err(format!(
+                "Échec de l’activation. Vérifiez les droits NetworkManager et dnsmasq. {e}"
+            ));
+        }
+        Ok(network)
+    }
+
+    impl Network {
+        pub fn running(&self) -> Result<bool, String> {
+            Ok(field(&self.device, "GENERAL.CON-UUID")? == self.profile)
+        }
+        pub fn stop(&self) -> Result<(), String> {
+            let active = self.running().unwrap_or(false);
+            if nm(&["-g", "UUID", "connection", "show"], None)?
+                .lines()
+                .any(|name| name == self.profile)
+            {
+                nm(&["connection", "delete", "uuid", &self.profile], None)?;
+            }
+            if active && !self.previous.is_empty() && self.previous != "--" {
+                let _ = nm(
+                    &[
+                        "connection",
+                        "up",
+                        "uuid",
+                        &self.previous,
+                        "ifname",
+                        &self.device,
+                    ],
+                    None,
+                );
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod platform {
+    use super::Info;
+    use windows::core::HSTRING;
+    use windows::Devices::WiFiDirect::{
+        WiFiDirectAdvertisementPublisher as Publisher,
+        WiFiDirectAdvertisementPublisherStatus as Status,
+    };
+    use windows::Security::Credentials::PasswordCredential;
+
+    pub struct Network(Publisher);
+
+    fn publish(info: &Info) -> windows::core::Result<Publisher> {
+        let publisher = Publisher::new()?;
+        let ad = publisher.Advertisement()?;
+        ad.SetIsAutonomousGroupOwnerEnabled(true)?;
+        let settings = ad.LegacySettings()?;
+        settings.SetIsEnabled(true)?;
+        settings.SetSsid(&HSTRING::from(info.ssid.as_str()))?;
+        let password = PasswordCredential::new()?;
+        password.SetPassword(&HSTRING::from(info.password.as_str()))?;
+        settings.SetPassphrase(&password)?;
+        publisher.Start()?;
+        Ok(publisher)
+    }
+
+    pub fn start(info: &Info) -> Result<Network, String> {
+        let network = Network(publish(info).map_err(|e| {
+            format!("Wi-Fi Direct indisponible. Vérifiez la carte et le pilote. {e}")
+        })?);
+        for _ in 0..50 {
+            if network.running()? {
+                return Ok(network);
+            }
+            if network.0.Status().ok() == Some(Status::Aborted) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let _ = network.stop();
+        Err("Wi-Fi Direct indisponible. Activez le Wi-Fi et désactivez le point d’accès mobile Windows.".into())
+    }
+
+    impl Network {
+        pub fn running(&self) -> Result<bool, String> {
+            self.0
+                .Status()
+                .map(|s| s == Status::Started)
+                .map_err(|e| e.to_string())
+        }
+        pub fn stop(&self) -> Result<(), String> {
+            if self.running()? {
+                self.0.Stop().map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+mod platform {
+    pub struct Network;
+    pub fn start(_: &super::Info) -> Result<Network, String> {
+        Err("Utilisez le partage de connexion du téléphone.".into())
+    }
+    impl Network {
+        pub fn running(&self) -> Result<bool, String> {
+            Ok(false)
+        }
+        pub fn stop(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn unique_wifi_keys() {
+        let info = super::credentials().unwrap();
+        assert_eq!(info.password.len(), 16);
+        assert_ne!(info.password, super::credentials().unwrap().password);
+        assert!(info.ssid.starts_with("MyProjector-"));
+    }
+}

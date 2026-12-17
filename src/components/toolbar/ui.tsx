@@ -15,7 +15,7 @@ import { useFlipAlign } from "../../lib/popover";
  *   - hauteur de contrôle : 26 px (CONTROL_H)
  */
 
-export const CONTROL_H = "h-[26px]";
+const CONTROL_H = "h-[26px]";
 
 /** Groupe étiqueté : « quoi est à côté de quoi » devient explicite. */
 export function Group({
@@ -124,37 +124,6 @@ export function TextBtn({
       {icon}
       {children}
     </button>
-  );
-}
-
-/** Bascule à plusieurs positions (alignement, mode…). */
-export function Segmented<T extends string>({
-  value,
-  options,
-  onChange,
-}: {
-  value: T;
-  options: { value: T; title: string; icon?: ReactNode; label?: string }[];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="flex shrink-0 overflow-hidden rounded border border-[#36393f] bg-[#2b2d31]">
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          title={o.title}
-          aria-label={o.title}
-          onClick={() => onChange(o.value)}
-          className={`flex ${CONTROL_H} items-center justify-center gap-1 px-1.5 text-[11px] font-bold transition ${
-            value === o.value ? "bg-[#5865f2] text-white" : "text-gray-400 hover:bg-[#3f4147]"
-          }`}
-        >
-          {o.icon}
-          {o.label}
-        </button>
-      ))}
-    </div>
   );
 }
 

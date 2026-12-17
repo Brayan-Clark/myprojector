@@ -87,11 +87,6 @@ export const FONT_GROUPS: FontGroup[] = [
   "Système",
 ];
 
-/** Vrai si la police fait partie du catalogue (réglage enregistré encore valide). */
-export function isKnownFont(name?: string): boolean {
-  return !!name && FONTS.some((f) => f.name === name);
-}
-
 /**
  * Pile de repli. On nomme explicitement la famille générique : si le fichier
  * .woff2 manque, le navigateur choisit une police de la même allure plutôt

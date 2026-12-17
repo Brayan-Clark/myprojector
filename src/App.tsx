@@ -1348,6 +1348,18 @@ function App() {
         />
 
         <RightProjection
+          loadBook={async (item: SongItem) => {
+            const cached = dbCache.current.get("bible:" + item.version);
+            if (cached) return cached.filter(chapter => chapter.book === item.book);
+            return invoke("fetch_book", { dbName: item.version, book: item.book });
+          }}
+          onReadSlide={(song: SongItem, idx: number) => {
+            setProjectedSong(song);
+            setProjectedVerseIdx(idx);
+            // Ne pas remplacer un autre élément que l’opérateur prépare.
+            setActiveSong((current: SongItem) => current === projectedSong ? song : current);
+            if (activeSong === projectedSong) setActiveVerseIdx(idx);
+          }}
           width={rightWidth}
           activeSong={activeSong}
           projectedSong={projectedSong}

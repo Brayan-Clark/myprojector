@@ -6,6 +6,8 @@ const SHORTCUTS: { keys: string; label: string; highlight?: boolean }[] = [
   { keys: "Alt + 3", label: "Ouvrir la bibliothèque" },
   { keys: "Alt + S", label: "Rechercher un chant" },
   { keys: "Alt + Entrée", label: "Projeter la sélection" },
+  { keys: "Alt + V", label: "Lire la diapo affichée / arrêter la lecture", highlight: true },
+  { keys: "Alt + Maj + V", label: "Lire à partir d’ici jusqu’à la fin du chapitre ou du contenu" },
   { keys: "Alt + P", label: "Lancer le 1er élément de l'agenda" },
   { keys: "Alt + L", label: "Activer / couper la projection" },
   { keys: "Alt + B", label: "Écran de base (accueil)" },

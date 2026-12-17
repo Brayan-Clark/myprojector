@@ -282,13 +282,3 @@ export async function hymnAudioSource(
   const { audioRelayUrl } = await import("./media");
   return { src: audioRelayUrl(track.url), offline: false };
 }
-
-/**
- * Dossier de cache des écoutes en ligne, distinct des vrais téléchargements.
- *
- * Il n'est plus alimenté : une écoute passe maintenant par le relais local
- * (`audioRelayUrl`), qui sert la piste par tranches au lieu de la rapatrier en
- * entier avant le premier son. La constante reste car la section Stockage doit
- * pouvoir montrer — et vider — ce que les versions précédentes y ont laissé.
- */
-export const AUDIO_CACHE = "_cache";

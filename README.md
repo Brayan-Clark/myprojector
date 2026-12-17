@@ -147,3 +147,61 @@ docs/                   Cette documentation
 ## Licence
 
 Usage communautaire et ecclésial.
+
+## Voix de lecture
+
+Dans **Bibliothèque → Voix**, filtrez par langue et par moteur. La recherche locale
+porte aussi sur le nom du fournisseur. Pour explorer d’autres dépôts publics,
+saisissez un terme tel que `piper` ou un identifiant comme
+`elloza/mms-tts-mlg-onnx`, puis cliquez sur **Chercher sur Hugging Face**.
+
+Cliquez sur **Télécharger**, écoutez un essai, puis choisissez **Utiliser**.
+Cette voix devient la voix générale. Dans l’aperçu de projection, le menu à côté
+de **Lire** permet de choisir une autre voix et son locuteur pour le contenu en
+cours. **Auto** reprend la détection pour ce contenu sans effacer les choix.
+Les voix locales de la langue détectée sont proposées avant les voix du système.
+La détection utilise la traduction biblique connue, puis les mots du texte
+(français, malgache, espagnol ou anglais). Sur un texte ambigu, la langue du
+poste sert de repli.
+
+**Retenir** enregistre le choix sur ce poste. Un choix temporaire est prioritaire,
+puis viennent les préférences du contenu ou chapitre, du recueil ou livre, de la
+version biblique et de la langue, puis la voix générale. Utilisez la croix à côté
+d’une préférence pour l’oublier. Une lecture démarre uniquement sur commande.
+
+- La première ouverture de l’onglet chaque jour recherche de nouveaux modèles.
+  **Actualiser** relance cette recherche. Le catalogue reste disponible hors ligne.
+- Les modèles ONNX compatibles MG-Voca, Piper avec eSpeak et MMS avec vocabulaire
+  direct sont pris en charge. Les modèles communautaires sont vérifiés à
+  l’installation. Consultez leur provenance et leur licence avant utilisation.
+  Les voix MMS proposées sont réservées à un usage non commercial.
+- Les voix téléchargées fonctionnent localement. Le moteur ONNX est partagé et
+  reste installé après la suppression d’une voix. Piper utilise le port
+  [eSpeak NG d’Echogarden](https://github.com/echogarden-project/espeak-ng-emscripten)
+  sous GPL-3.0. Le catalogue Piper initial provient de celui d’Actucast,
+  établi à partir de [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices).
+
+### Lecture continue
+
+**Alt + V** lit la diapo projetée ou arrête la lecture en cours. **Alt + Maj + V**
+lit à partir de la diapo affichée jusqu’à la fin du chapitre ou du contenu.
+Dans le menu à côté de **Lire**, choisissez aussi le chapitre entier, la suite du
+livre ou le livre entier. La lecture du livre nécessite la traduction biblique
+installée sur le poste. Les diapos défilent avec la voix. Un changement manuel
+de diapo interrompt la lecture.
+
+## Télécommande hors connexion
+
+1. Dans **Bibliothèque → Télécommande**, cliquez sur **Créer le Wi-Fi et activer la télécommande**. Le PC peut quitter son réseau actuel.
+2. Sur le téléphone, rejoignez le réseau MyProjector avec le mot de passe affiché. Acceptez de rester connecté même sans Internet.
+3. Ouvrez l’adresse HTTP indiquée dans le navigateur, puis saisissez le code à six chiffres de la télécommande. Si plusieurs adresses apparaissent, choisissez celle du réseau Wi-Fi créé. Le pare-feu doit permettre au téléphone de joindre le port TCP 11224 sur ce réseau.
+4. Après la présentation, désactivez la télécommande et arrêtez le réseau temporaire. Ces deux commandes sont indépendantes.
+
+Linux utilise NetworkManager, nmcli, dnsmasq et une carte compatible avec le mode
+point d’accès. Le mode partagé peut également fournir Internet si le poste dispose
+d’une connexion. Windows utilise Wi-Fi Direct en mode point d’accès pour les
+téléphones classiques, selon la prise en charge par le pilote. Si la carte ne
+convient pas, créez le point d’accès sur le téléphone puis connectez-y le PC.
+
+Le serveur HTTP de télécommande écoute sur toutes les interfaces. Utilisez un
+réseau de confiance. Le code d’accès et le mot de passe Wi-Fi sont distincts.
