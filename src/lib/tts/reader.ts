@@ -11,7 +11,7 @@
 // Une seule lecture à la fois ; `stopReading()` l'arrête net.
 // ---------------------------------------------------------------------------
 import { isMgVocaInstalled, synthesizeMg, mgVocaSampleRate } from "./mgvoca";
-import { looksMalagasy, splitForSpeech } from "./speech";
+import { looksMalagasy, splitForSpeech, wavBytes } from "./speech";
 
 export type ReadResult = "done" | "stopped" | "mg-missing" | "no-voice";
 
@@ -38,8 +38,7 @@ export function writePrefs(p: TtsPrefs): void {
 }
 
 let run = 0;
-let ctx: AudioContext | null = null;
-let source: AudioBufferSourceNode | null = null;
+let player: HTMLAudioElement | null = null;
 let finish: (() => void) | null = null;
 const listeners = new Set<(reading: boolean) => void>();
 const emit = (reading: boolean) => listeners.forEach((fn) => fn(reading));
@@ -52,34 +51,47 @@ export function onReadingChange(fn: (reading: boolean) => void): () => void {
 
 export function stopReading(): void {
   run += 1;
-  try {
-    source?.stop();
-  } catch {
-    /* déjà arrêtée */
+  if (player) {
+    player.pause();
+    player.removeAttribute("src");
+    player.load();
   }
-  source = null;
+  player = null;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   finish?.();
   finish = null;
   emit(false);
 }
 
+/**
+ * Joue une phrase. ⚠ Par un élément <audio>, pas par Web Audio : sous
+ * WebKitGTK, sur certaines machines (PipeWire qui tarde à répondre),
+ * `AudioContext` ne démarre jamais — la lecture restait bloquée, sans son.
+ * L'élément <audio> passe par le même chemin GStreamer que les playbacks des
+ * cantiques, qui, eux, sonnent. Un minuteur de secours garantit qu'une phrase
+ * ne bloque jamais la suivante.
+ */
 function play(pcm: Float32Array, rate: number, me: number): Promise<void> {
   return new Promise((resolve) => {
     if (me !== run) return resolve();
-    ctx ||= new AudioContext();
-    const buffer = ctx.createBuffer(1, pcm.length, rate);
-    buffer.copyToChannel(pcm, 0);
-    const node = ctx.createBufferSource();
-    node.buffer = buffer;
-    node.connect(ctx.destination);
-    source = node;
-    finish = resolve;
-    node.onended = () => {
-      if (source === node) source = null;
+    const url = URL.createObjectURL(new Blob([wavBytes(pcm, rate)], { type: "audio/wav" }));
+    const el = new Audio();
+    player = el;
+    let done = false;
+    const end = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
+      URL.revokeObjectURL(url);
+      if (player === el) player = null;
       resolve();
     };
-    ctx.resume().finally(() => node.start());
+    const guard = setTimeout(end, (pcm.length / rate) * 1000 + 4000);
+    finish = end;
+    el.onended = end;
+    el.onerror = end;
+    el.src = url;
+    el.play().catch(end);
   });
 }
 
