@@ -6,6 +6,9 @@ import { getSlides, DEFAULT_SPLIT, withSplitDefaults } from './lib/slides';
 import { isTypingTarget, focusSlideList } from './lib/keys';
 import { MiddleEditor } from './components/MiddleEditor';
 import { RightProjection } from './components/RightProjection';
+import { historyOfServices } from './lib/preparation';
+import { cleanUrl } from './lib/media';
+import { ObsView } from './components/ObsView';
 import { LiveView } from './components/LiveView';
 import { StageView } from './components/StageView';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -60,7 +63,7 @@ function readSavedPlaylist(): PlaylistItem[] {
     // identifiant casserait les clés React, un élément sans `lyrics` donnerait
     // une diapo vide sans qu'on sache pourquoi.
     return parsed.filter(
-      (i) => i && typeof i.id === 'string' && typeof i.lyrics === 'string'
+      (i) => i && (typeof i.id === 'string' || typeof i.id === 'number') && typeof i.lyrics === 'string'
     ) as PlaylistItem[];
   } catch (e) {
     console.warn("Agenda précédent illisible, on repart à vide", e);
@@ -69,6 +72,17 @@ function readSavedPlaylist(): PlaylistItem[] {
 }
 
 function App() {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('live') === 'true') return <LiveView />;
+  if (params.get('stage') === 'true') return <StageView />;
+  if (params.get('obs') === 'true') return <ObsView />;
+  return <Controller />;
+}
+
+function Controller() {
+  const [lite, setLite] = useState(() => localStorage.getItem('lite') === '1');
+  const [saveError, setSaveError] = useState('');
+  useEffect(() => { localStorage.setItem('lite', lite ? '1' : '0'); }, [lite]);
   const [songs, setSongs] = useState<SongItem[]>([]);
   const [playlist, setPlaylist] = useState<PlaylistItem[]>(() => readSavedPlaylist());
   const [activeSong, setActiveSong] = useState<any>(null);
@@ -99,11 +113,8 @@ function App() {
   const refreshCameras = async (forcePermission = false) => {
     try {
       setCameraError(null);
-      // Step 1: Enumerate and check for labels
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const hasLabels = devices.some(d => d.kind === 'videoinput' && d.label);
-      
-      if (forcePermission || !hasLabels) {
+      // Seul un clic explicite sur Caméra doit ouvrir un flux.
+      if (forcePermission) {
         console.log("Requesting camera permission to unlock labels...");
         try {
           // Attempt a very basic request to trigger the system prompt
@@ -167,9 +178,9 @@ function App() {
       refreshCameras();
     };
 
-    navigator.mediaDevices.addEventListener('devicechange', handleDeviceChange);
+    navigator.mediaDevices?.addEventListener('devicechange', handleDeviceChange);
     return () => {
-      navigator.mediaDevices.removeEventListener('devicechange', handleDeviceChange);
+      navigator.mediaDevices?.removeEventListener('devicechange', handleDeviceChange);
       clearInterval(interval);
     };
   }, [isCameraActive]);
@@ -197,7 +208,20 @@ function App() {
   }, [favoriteDbs]);
 
   useEffect(() => {
-    localStorage.setItem('currentPlaylist', JSON.stringify(playlist));
+    const data = JSON.stringify(playlist);
+    const previous = localStorage.getItem('currentPlaylist');
+    if (previous === data) return;
+    try {
+      localStorage.setItem('currentPlaylist', data);
+      setSaveError('');
+    } catch { setSaveError('Sauvegarde locale impossible. Enregistrez le culte dans un fichier.'); }
+    if (previous && previous !== '[]') {
+      try {
+        const items = JSON.parse(previous);
+        if (Array.isArray(items)) historyOfServices({time: Date.now(), items})
+          .catch(() => setSaveError('Historique des agendas indisponible.'));
+      } catch { /* ancien agenda illisible */ }
+    }
   }, [playlist]);
 
   /**
@@ -213,8 +237,11 @@ function App() {
    * ne proposera pas de reprendre un chant qu'on avait justement fini de
    * projeter.
    */
+  const hasProjected = useRef(false);
   useEffect(() => {
-    if (isBaseScreenProjected || !projectedSong?.id || projectedVerseIdx < 0) {
+    if (!hasProjected.current && isBaseScreenProjected) return;
+    hasProjected.current = true;
+    if (isBaseScreenProjected || projectedSong?.id == null || projectedVerseIdx < 0) {
       clearResumePoint();
       return;
     }
@@ -234,27 +261,26 @@ function App() {
    */
   const [resumePoint, setResumePoint] = useState<ResumePoint | null>(null);
   useEffect(() => {
-    setResumePoint(readResumePoint(playlist.map((i) => i.id)));
+    setResumePoint(readResumePoint(playlist.map((i) => String(i.id))));
     // Volontairement sans dépendances : la proposition porte sur l'état
     // retrouvé au lancement. La recalculer à chaque modification de l'agenda
     // la ferait réapparaître en pleine préparation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const resumePage = useRef<{id:string;page:number} | null>(null);
   const applyResume = () => {
     if (!resumePoint) return;
-    const item = playlist.find((i) => i.id === resumePoint.itemId);
+    const item = playlist.find((i) => String(i.id) === resumePoint.itemId);
     setResumePoint(null);
     if (!item) return;
     // On rouvre l'élément et on se place à la bonne diapo, SANS projeter :
     // l'opérateur garde la main sur ce qui part à l'écran.
     setActiveSong(item);
     setActiveCategory(categoryOf(item));
-    setActiveVerseIdx(resumePoint.slideIndex);
+    setActiveVerseIdx(Math.min(Math.max(0,resumePoint.slideIndex), getSlides(item,slideSplit).length-1));
+    if (item.type === 'document') resumePage.current = {id:item.id,page:resumePoint.pdfPage};
   };
-
-  const isLiveMode = useMemo(() => new URLSearchParams(window.location.search).get('live') === 'true', []);
-  const isStageMode = useMemo(() => new URLSearchParams(window.location.search).get('stage') === 'true', []);
 
   /**
    * Confirme au backend que le rendu fonctionne.
@@ -272,12 +298,8 @@ function App() {
    * l'usage normal confirme toujours, assez court pour qu'une fermeture
    * immédiate ne déclenche pas de faux repli.
    *
-   * Déclaré AVANT les retours anticipés `isLiveMode` / `isStageMode` — l'ordre
-   * des hooks doit rester stable — mais ne fait rien dans ces fenêtres : c'est
-   * celle de contrôle qui porte le réglage.
    */
   useEffect(() => {
-    if (isLiveMode || isStageMode) return;
     let frames = 0;
     let handle = 0;
     let cancelled = false;
@@ -293,14 +315,7 @@ function App() {
     };
     handle = requestAnimationFrame(tick);
     return () => { cancelled = true; cancelAnimationFrame(handle); };
-  }, [isLiveMode, isStageMode]);
-
-  if (isLiveMode) {
-    return <LiveView />;
-  }
-  if (isStageMode) {
-    return <StageView />;
-  }
+  }, []);
 
   // Global Shortcuts
   useEffect(() => {
@@ -312,10 +327,7 @@ function App() {
       if (e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         if (playlist.length > 0) {
-          setActiveSong(playlist[0]);
-          setActiveVerseIdx(0);
-          setIsBaseScreenProjected(false);
-          setLiveCategory(categoryOf(playlist[0]));
+          remoteItem.current(0);
           // La présentation démarre : les flèches doivent répondre tout de
           // suite, même si on venait juste de taper dans la recherche.
           focusSlideList();
@@ -551,6 +563,7 @@ function App() {
       par = { ...par, ...(scope.parallel || {}) };
     };
 
+    layer(song.portableTheme);
     if (song?.book) layer(specificSettings.books[song.book]);
     if (song?.id) layer(specificSettings.songs[song.id]);
     if (song?.id && verseIdx !== -1) layer(specificSettings.verses[`${song.id}_${verseIdx}`]);
@@ -598,14 +611,52 @@ function App() {
   }, [tickerSettings]);
 
   const computedLiveSettings = useMemo(() =>
-    getComputedSettingsForVerse(projectedSong, projectedVerseIdx, isBaseScreenProjected, liveCategory),
-    [projectedSong, projectedVerseIdx, isBaseScreenProjected, liveCategory, settingsByCategory, specificSettings]
+    {
+      const settings = getComputedSettingsForVerse(projectedSong, projectedVerseIdx, isBaseScreenProjected, liveCategory);
+      return lite ? {...settings, transition:{type:'none', duration:0}, bgFilters:{...settings.bgFilters, blur:0}} : settings;
+    },
+    [projectedSong, projectedVerseIdx, isBaseScreenProjected, liveCategory, settingsByCategory, specificSettings, lite]
   );
 
   const previewSettings = useMemo(() =>
     getComputedSettingsForVerse(activeSong, activeVerseIdx, false, activeCategory),
     [activeSong, activeVerseIdx, activeCategory, settingsByCategory, specificSettings]
   );
+
+  // Découpage automatique des diapos trop longues. GLOBAL et désactivé par
+  // défaut : il change la numérotation des diapos, ce qui ne doit jamais
+  // arriver sans qu'on l'ait demandé.
+  const [slideSplit, setSlideSplit] = useState(() => {
+    try { return withSplitDefaults(JSON.parse(localStorage.getItem('slideSplit') || 'null')); }
+    catch { return { ...DEFAULT_SPLIT }; }
+  });
+  useEffect(() => {
+    localStorage.setItem('slideSplit', JSON.stringify(slideSplit));
+  }, [slideSplit]);
+
+  // La sélection peut changer pendant que l’assemblée voit encore le chant précédent.
+  const activeSlides = useMemo(
+    () => activeSong ? getSlides(activeSong, slideSplit) : [],
+    [activeSong, slideSplit]
+  );
+  const projectedSlides = useMemo(
+    () => projectedSong ? getSlides(projectedSong, slideSplit) : [],
+    [projectedSong, slideSplit]
+  );
+
+  // Une seule image locale en avance, sans lancer de décodeur vidéo.
+  useEffect(() => {
+    if (lite || !projectedSong || isBaseScreenProjected) return;
+    const pos = playlist.findIndex(item => item.id === projectedSong.id);
+    const next = pos < 0 ? undefined : playlist[pos + 1];
+    if (next?.type !== 'image') return;
+    const url = cleanUrl(next.lyrics);
+    if (!url?.startsWith('http://127.0.0.1:')) return;
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = url;
+    return () => image.removeAttribute('src');
+  }, [lite, projectedSong, playlist, isBaseScreenProjected]);
 
   // --- Versions bibliques supplémentaires ---------------------------------
   //
@@ -622,7 +673,7 @@ function App() {
       setParallelVerses([]);
       return;
     }
-    const slides = getSlides(projectedSong, slideSplit);
+    const slides = projectedSlides;
     const idx = Math.max(0, Math.min(projectedVerseIdx, slides.length - 1));
     const verseNo = parseInt(slides[idx]?.match(/^\s*(\d+)/)?.[1] || '', 10);
     if (!Number.isFinite(verseNo)) { setParallelVerses([]); return; }
@@ -639,19 +690,9 @@ function App() {
     return () => { cancelled = true; };
   }, [
     projectedIsBible, isBaseScreenProjected, projectedSong?.id, projectedSong?.book_no,
-    projectedSong?.number, projectedVerseIdx, liveParallel.versions.join('|'),
+    projectedSong?.number, projectedSlides, projectedVerseIdx, liveParallel.versions.join('|'),
   ]);
 
-  // Découpage automatique des diapos trop longues. GLOBAL et désactivé par
-  // défaut : il change la numérotation des diapos, ce qui ne doit jamais
-  // arriver sans qu'on l'ait demandé.
-  const [slideSplit, setSlideSplit] = useState(() => {
-    try { return withSplitDefaults(JSON.parse(localStorage.getItem('slideSplit') || 'null')); }
-    catch { return { ...DEFAULT_SPLIT }; }
-  });
-  useEffect(() => {
-    localStorage.setItem('slideSplit', JSON.stringify(slideSplit));
-  }, [slideSplit]);
 
   // Écran retour (estrade). Fermé par défaut : la troisième fenêtre n'existe
   // que si on la demande.
@@ -720,8 +761,29 @@ function App() {
     return () => clearInterval(timer);
   }, [annActive, annSlides.length, announcements.interval]);
 
+  useEffect(() => {
+    const text = !isBaseScreenProjected && !isContentHidden && !overlayColor &&
+      projectedSong && ['hymnes','bible','text','custom'].includes(projectedSong.type || 'text')
+      ? projectedSlides[Math.max(0, projectedVerseIdx)] || '' : '';
+    const reference = text && computedLiveSettings.header.enabled
+      ? buildHeaderText(computedLiveSettings.header, projectedSong, projectedIsBible, text.match(/^\d+/)?.[0]) : '';
+    localStorage.setItem('obs.frame', JSON.stringify({text,reference}));
+  }, [projectedSlides, projectedSong, projectedVerseIdx, projectedIsBible, isBaseScreenProjected, isContentHidden, overlayColor, computedLiveSettings]);
+
+  const openObs = async () => {
+    const {WebviewWindow} = await import('@tauri-apps/api/webviewWindow');
+    const existing = await WebviewWindow.getByLabel('obs');
+    if (existing) { await existing.setFocus(); return; }
+    const w = new WebviewWindow('obs',{url:'/?obs=true',width:960,height:540,title:'MyProjector • OBS'});
+    await new Promise<void>((resolve,reject)=>{
+      w.once('tauri://created',()=>resolve());
+      w.once('tauri://error',e=>reject(e.payload));
+    });
+  };
+
   // ROBUST SYNC: Ensures LiveView always matches the Controller
-  const sync = async () => {
+  const sentSettings = useRef(new Map<string,string>());
+  const sync = async (force = false) => {
     localStorage.setItem('live_style', JSON.stringify(computedLiveSettings.textSettings));
     localStorage.setItem('live_bg', computedLiveSettings.bgImage);
     // Écrit AVANT le test `isLiveActive`, comme le style : la fenêtre de
@@ -738,10 +800,18 @@ function App() {
 
     const { emit } = await import('@tauri-apps/api/event');
 
+    // Une fenêtre qui vient de s’ouvrir doit recevoir tous les réglages.
+    const sendSetting = (name:string, value:unknown) => {
+      if (!isLiveActive) return;
+      const key = JSON.stringify(value);
+      if (!force && sentSettings.current.get(name) === key) return;
+      sentSettings.current.set(name,key);
+      emit(name,value).catch(()=>sentSettings.current.delete(name));
+    };
     // 1. Send Style & Background
-    emit('update_live_style', computedLiveSettings.textSettings).catch(() => null);
-    emit('update_live_bg', computedLiveSettings.bgImage).catch(() => null);
-    emit('update_live_bg_filters', computedLiveSettings.bgFilters).catch(() => null);
+    sendSetting('update_live_style', computedLiveSettings.textSettings);
+    sendSetting('update_live_bg', computedLiveSettings.bgImage);
+    sendSetting('update_live_bg_filters', computedLiveSettings.bgFilters);
 
     // 2. Compute Content
     let lyricsObj: any = { lines: [], reference: "", isBible: false };
@@ -771,14 +841,14 @@ function App() {
       } else if (projectedSong.type === 'markdown') {
         // Le Markdown garde sa structure : on transmet la diapo courante telle
         // quelle, la fenêtre de projection s'occupe du rendu.
-        const slides = getSlides(projectedSong, slideSplit);
+        const slides = projectedSlides;
         const safeIdx = Math.max(0, Math.min(projectedVerseIdx, slides.length - 1));
         mediaObj = { type: 'markdown', url: slides[safeIdx] || '' };
       } else {
         // Même découpage que partout ailleurs. Cette ligne redécoupait le
         // texte à la main : l'aperçu et la projection pouvaient diverger dès
         // que la règle de découpage changeait.
-        const verses = getSlides(projectedSong, slideSplit);
+        const verses = projectedSlides;
         const safeIdx = Math.max(0, Math.min(projectedVerseIdx, verses.length - 1));
         const currentVerse = verses[safeIdx] || "";
         const lines = currentVerse.split('\n');
@@ -813,21 +883,21 @@ function App() {
     // c'est la diapo qui arrive qui décide de la façon dont elle arrive. Un
     // évènement séparé pourrait être traité un cycle trop tard, et la diapo
     // s'afficherait avec la transition de la précédente.
-    emit('update_live_content', {
+    if (isLiveActive) emit('update_live_content', {
       lyrics: lyricsObj,
       media: mediaObj,
       transition: computedLiveSettings.transition,
     }).catch(() => null);
-    emit('update_live_hide_content', isContentHidden).catch(() => null);
-    emit('update_live_clock', clockSettings).catch(() => null);
-    emit('update_live_ticker', tickerSettings).catch(() => null);
-    emit('update_live_header', computedLiveSettings.header).catch(() => null);
+    sendSetting('update_live_hide_content', isContentHidden);
+    sendSetting('update_live_clock', clockSettings);
+    sendSetting('update_live_ticker', tickerSettings);
+    sendSetting('update_live_header', computedLiveSettings.header);
 
     // Écran retour : on lui envoie le texte DÉJÀ mis en forme, plus celui qui
     // suit. Il n'a ainsi aucune base à lire ni média à décoder — une fenêtre
     // de retour ne doit jamais ralentir la projection.
     if (isStageActive) {
-      const stageSlides = projectedSong ? getSlides(projectedSong, slideSplit) : [];
+      const stageSlides = projectedSlides;
       const stagePayload = {
         title: isBaseScreenProjected ? "Écran d'accueil" : (projectedSong?.title || ''),
         current: lyricsObj.lines || [],
@@ -842,9 +912,9 @@ function App() {
       emit('update_stage', stagePayload).catch(() => null);
       localStorage.setItem('stage_payload', JSON.stringify(stagePayload));
     }
-    emit('toggle_live_camera', isCameraActive).catch(() => null);
-    emit('set_camera_id', selectedCamera).catch(() => null);
-    emit('update_pdf_size', { width: pdfWidth, height: pdfHeight }).catch(() => null);
+    sendSetting('toggle_live_camera', isCameraActive);
+    sendSetting('set_camera_id', selectedCamera);
+    sendSetting('update_pdf_size', { width: pdfWidth, height: pdfHeight });
 
     localStorage.setItem('live_lyrics', JSON.stringify(lyricsObj));
     localStorage.setItem('live_media', JSON.stringify(mediaObj));
@@ -853,12 +923,33 @@ function App() {
   };
 
   useEffect(() => {
+    if (!isLiveActive) sentSettings.current.clear();
     // Lower debounce (50ms) for instantaneous feel while still preventing race conditions
     const timer = setTimeout(() => {
       sync();
     }, 50);
     return () => clearTimeout(timer);
   }, [isLiveActive, computedLiveSettings, projectedSong, projectedVerseIdx, isBaseScreenProjected, isContentHidden, liveCategory, clockSettings, tickerSettings, parallelVerses, annActive, annIndex, annSlides, isStageActive, stage, timerStart, slideSplit, isCameraActive, selectedCamera, pdfWidth, pdfHeight]);
+
+  const remoteItem = useRef<((index:number) => void)>(()=>{});
+  useEffect(() => {
+    remoteItem.current = (index:number) => {
+      const item = playlist[index];
+      if (!item) return;
+      const start = item.type === "bible" ? item.startVerse : undefined;
+      const slide = start ? getSlides(item, slideSplit).findIndex(v=>v.trim().match(/^\d+/)?.[0]===String(start)) : 0;
+      if (slide < 0) return;
+      setActiveSong(item);
+      setActiveCategory(categoryOf(item));
+      setActiveVerseIdx(slide);
+      setProjectedSong(item);
+      setProjectedVerseIdx(slide);
+      if (item.type === "document") commandProjectedPage(1);
+      else setProjectedPdfPage(1);
+      setIsBaseScreenProjected(false);
+      setLiveCategory(categoryOf(item));
+    };
+  },[playlist, slideSplit]);
 
   // Télécommande : on rejoue les raccourcis clavier existants plutôt que de
   // dupliquer la navigation. Toute la logique (fin de chant → écran de base,
@@ -878,9 +969,12 @@ function App() {
       ticker: { key: 'm', alt: true },
     };
 
+    let disposed = false;
     let unlisten: any;
     import('@tauri-apps/api/event').then(({ listen }) => {
       listen<string>('remote_command', (e) => {
+        if (disposed) return;
+        if (/^item-\d+$/.test(e.payload)) {remoteItem.current(Number(e.payload.slice(5))); return;}
         const mapped = KEYS[e.payload];
         if (!mapped) return;
         window.dispatchEvent(new KeyboardEvent('keydown', {
@@ -888,17 +982,22 @@ function App() {
           altKey: !!mapped.alt,
           bubbles: true,
         }));
-      }).then((u) => { unlisten = u; });
+      }).then((u) => { if (disposed) u(); else unlisten = u; });
     });
-    return () => { if (unlisten) unlisten(); };
+    return () => { disposed = true; if (unlisten) unlisten(); };
   }, []);
 
   // État publié pour la télécommande : l'opérateur voit sur son téléphone ce
   // qui est réellement projeté, plutôt que de cliquer à l'aveugle.
   useEffect(() => {
-    const slides = projectedSong ? getSlides(projectedSong, slideSplit).length : 0;
+    const slides = projectedSlides.length;
+    const show = !isBaseScreenProjected && !isContentHidden && !overlayColor && projectedSong &&
+      ['text','custom','hymnes','bible','markdown'].includes(projectedSong.type || 'text');
     invoke('set_remote_state', {
       state: JSON.stringify({
+        agenda: playlist.map(i=>i.title),
+        current: show ? projectedSlides[projectedVerseIdx] : '',
+        next: show ? projectedSlides[projectedVerseIdx+1] : '',
         live: isLiveActive,
         base: isBaseScreenProjected,
         title: isBaseScreenProjected ? "Écran d'accueil" : (projectedSong?.title || ''),
@@ -906,7 +1005,7 @@ function App() {
         slides,
       }),
     }).catch(() => null);
-  }, [isLiveActive, isBaseScreenProjected, projectedSong, projectedVerseIdx]);
+  }, [isLiveActive, isBaseScreenProjected, projectedSong, projectedVerseIdx, projectedSlides, playlist, isContentHidden, overlayColor]);
 
   // Historique : on note ce qui part réellement à l'écran, une fois par
   // élément. Le doublon rapproché est filtré côté Rust, donc revenir sur un
@@ -925,7 +1024,7 @@ function App() {
     let unlisten: any;
     import('@tauri-apps/api/event').then(({ listen }) => {
       listen('live_ready', () => {
-        sync();
+        sync(true);
         // Make a freshly-opened presentation window scroll to the current page.
         import('@tauri-apps/api/event').then(({ emit }) => emit('command_pdf_page', projectedPdfPage));
       }).then(u => unlisten = u);
@@ -1181,9 +1280,8 @@ function App() {
 
   return (
     <div className="flex flex-col h-screen w-full bg-[#18191c] overflow-hidden font-sans text-gray-200">
-      {/* Uniquement dans la fenêtre de contrôle : `isLiveMode` a déjà renvoyé
-          la vue de projection plus haut, qui ne doit rien afficher de tel. */}
       <UpdateBanner />
+      {saveError && <p role="alert" className="bg-amber-950 px-4 py-2 text-amber-100">{saveError}</p>}
 
       {/* Reprise après incident. Discrète et refermable : si l'application
           s'est arrêtée hier, cette barre ne doit pas gêner la préparation
@@ -1217,7 +1315,7 @@ function App() {
         setBgFilters={handleUpdateBgFilters}
         textSettings={tbTextSettings}
         setTextSettings={handleUpdateTextSettings}
-        sampleText={activeSong ? getSlides(activeSong, slideSplit)[activeVerseIdx] : undefined}
+        sampleText={activeSlides[activeVerseIdx]}
         isLiveActive={isLiveActive}
         handleLiveToggle={handleLiveToggle}
         editingScope={editingScope}
@@ -1261,7 +1359,7 @@ function App() {
         liveStatus={{
           title: projectedSong?.title || '',
           slide: projectedVerseIdx,
-          slides: projectedSong ? getSlides(projectedSong, slideSplit).length : 0,
+          slides: projectedSlides.length,
         }}
         refreshCameras={refreshCameras}
         setOverlayColor={setOverlayColor}
@@ -1270,16 +1368,18 @@ function App() {
 
       <div className="flex-1 flex min-h-0">
         <LeftSidebar
+          themeFor={(item:PlaylistItem) => getComputedSettingsForVerse(item,0,false)}
+          lite={lite} setLite={setLite} slideSplit={slideSplit} obs={openObs}
           width={leftWidth}
           songs={songs}
           playlist={playlist}
           setPlaylist={setPlaylist}
           onSelectSong={(song: any, category: string) => {
             setActiveSong(song);
-            let startIdx = 0;
-            if (song.startVerse) {
+            let startIdx = song === projectedSong ? Math.max(0,projectedVerseIdx) : 0;
+            if (song.startVerse && song !== projectedSong) {
               const verses = getSlides(song, slideSplit);
-              const foundIdx = verses.findIndex((v: string) => v.trim().startsWith(song.startVerse));
+              const foundIdx = verses.findIndex((v: string) => v.trim().match(/^\d+/)?.[0] === String(song.startVerse));
               if (foundIdx !== -1) startIdx = foundIdx;
             }
             setActiveVerseIdx(startIdx);
@@ -1348,6 +1448,8 @@ function App() {
         />
 
         <RightProjection
+          activeSlides={activeSlides}
+          projectedSlides={projectedSlides}
           loadBook={async (item: SongItem) => {
             const cached = dbCache.current.get("bible:" + item.version);
             if (cached) return cached.filter(chapter => chapter.book === item.book);
@@ -1377,7 +1479,11 @@ function App() {
             setProjectedVerseIdx(idx);
             setIsBaseScreenProjected(false);
             setLiveCategory(categoryOf(song));
-            if (song?.type === 'document') commandProjectedPage(1);
+            if (song?.type === 'document') {
+              const page = resumePage.current?.id === song.id ? resumePage.current?.page : 1;
+              resumePage.current = null;
+              commandProjectedPage(page || 1);
+            }
             else setProjectedPdfPage(1);
           }}
           projectedPdfPage={projectedPdfPage}

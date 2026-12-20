@@ -22,12 +22,23 @@ export function useFlipAlign(open: boolean) {
     }
     const el = ref.current;
     if (!el) return;
-    // On repart systématiquement de la gauche avant de mesurer : sinon un
-    // panneau déjà basculé se mesure dans sa position corrigée et oscille.
-    const rect = el.getBoundingClientRect();
-    const overflowRight = rect.right > window.innerWidth - 8;
-    const fitsOnLeft = rect.right - rect.width - 8 > 0;
-    setAlign(overflowRight && fitsOnLeft ? "right" : "left");
+    const anchor = el.parentElement;
+    if (!anchor) return;
+    const place = () => {
+      const box = anchor.getBoundingClientRect();
+      const width = el.getBoundingClientRect().width;
+      const right = box.left + width > window.innerWidth - 10;
+      setAlign(right ? "right" : "left");
+      const x = right ? box.right - width : box.left;
+      const left = Math.max(10, Math.min(x, window.innerWidth - width - 10));
+      const y = box.bottom + 8;
+      const top = Math.max(8, Math.min(y, window.innerHeight - 200));
+      el.style.transform = `translate(${left - x}px,${top - y}px)`;
+      el.style.maxHeight = `min(75vh, ${Math.max(120, window.innerHeight - top - 12)}px)`;
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
   }, [open]);
 
   return [ref, align] as const;

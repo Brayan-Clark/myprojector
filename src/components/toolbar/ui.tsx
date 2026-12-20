@@ -1,4 +1,5 @@
 import { useEffect, type ReactNode } from "react";
+import { X } from "lucide-react";
 import { useFlipAlign } from "../../lib/popover";
 
 /**
@@ -249,13 +250,13 @@ export function Popover({
   return (
     <div
       ref={ref}
-      style={{ width }}
-      className={`absolute top-full z-[150] mt-2 max-h-[70vh] overflow-y-auto custom-scrollbar rounded-lg border border-[#1e1f22] bg-[#2b2d31] p-3 shadow-2xl ${
-        align === "right" ? "right-0" : "left-0"
-      }`}
+      style={{ width, maxWidth:"calc(100vw - 20px)" }}
+      role="region" aria-label={title}
+      className={`mp-panel absolute top-full z-[150] mt-2 max-h-[70vh] overflow-y-auto custom-scrollbar rounded-xl border border-white/15 bg-[#202334] px-4 pb-4 shadow-2xl ${align === "right" ? "right-0" : "left-0"}`}
     >
-      <div className="mb-2.5 text-[10px] font-black uppercase tracking-widest text-[#8891f2]">
+      <div className="sticky top-0 z-10 mb-3 flex items-center justify-between gap-2 border-b border-white/10 bg-[#202334] py-2.5 text-sm font-bold text-white">
         {title}
+        <button type="button" aria-label="Fermer" onClick={onClose} className="rounded-md p-1.5 text-gray-300 hover:bg-white/10"><X size={16}/></button>
       </div>
       <div className="space-y-3">{children}</div>
     </div>

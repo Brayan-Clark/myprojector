@@ -214,7 +214,7 @@ function LanguagePicker({ languages, value, active, onChange }: {
   const list = useMemo(() => filterLanguages(languages || [], query), [languages, query]);
 
   return (
-    <div ref={boxRef} className="relative inline-block">
+    <div ref={boxRef} className="relative inline-block" onKeyDown={e=>{if(open && e.key==="Escape"){e.preventDefault();e.stopPropagation();setOpen(false);}}}>
       <button
         onClick={() => { setOpen(!open); setQuery(""); }}
         className="flex items-center gap-2 rounded-lg border border-white/10 bg-[#232428] px-3 py-2 text-xs font-bold text-gray-200 transition hover:border-white/25"

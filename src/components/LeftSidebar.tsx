@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, lazy, Suspense, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Save, FolderOpen, X, BookOpen, Music, Search as SearchIcon, List, Download, Plus, Trash2, ChevronUp, ChevronDown, FileText, Image as ImageIcon, Video, Type, Library as LibraryIcon, Heart, Headphones, Youtube, Globe, FileCode, Quote, Sparkles } from 'lucide-react';
+import type { Language } from "./ServiceDesk";
+import { ClipboardCheck, Save, FolderOpen, X, BookOpen, Music, Search as SearchIcon, List, Download, Plus, Trash2, ChevronUp, ChevronDown, FileText, Image as ImageIcon, Video, Type, Library as LibraryIcon, Heart, Headphones, Youtube, Globe, FileCode, Quote, Sparkles } from 'lucide-react';
 import Fuse from 'fuse.js';
 import { invoke } from '@tauri-apps/api/core';
 import { ResizeHandle } from './ResizeHandle';
@@ -7,7 +8,7 @@ import { PANES, usePaneSize } from '../lib/panes';
 import { focusSlideList, NEXT_KEYS, PREV_KEYS } from '../lib/keys';
 import { BibleSearchResults, type BibleHit } from './BibleSearchResults';
 import { normalizeBookName, parseBibleRef, resolveBook } from '../lib/bibleRef';
-import { newItemId } from '../lib/items';
+import { newItemId, type SongItem } from '../lib/items';
 import {
   buildService, defaultServiceFileName, defaultServiceTitle,
   parseService, serializeService,
@@ -24,9 +25,25 @@ import { buildSabbathPlan, describeSabbath } from '../lib/sabbathPlan';
  * pendant un culte, et l'ensemble retardait le premier affichage de
  * l'application sur une machine lente.
  */
+const ServiceDesk = lazy(() => import("./ServiceDesk"));
 const Library = lazy(() => import('./library/Library').then((m) => ({ default: m.Library })));
 
-export function LeftSidebar({ songs, playlist, setPlaylist, onSelectSong, isLoading, onLoadDb, activeSong, searchFocusTrigger, favoriteDbs, toggleFavoriteDb, width }: any) {
+export function LeftSidebar({ themeFor, lite, setLite, slideSplit, obs, songs, playlist, setPlaylist, onSelectSong, isLoading, onLoadDb, activeSong, searchFocusTrigger, favoriteDbs, toggleFavoriteDb, width }: any) {
+  const [desk, openDesk] = useState(0);
+  const [lang, setLang] = useState<Language>(() => {
+    const saved = localStorage.getItem('language');
+    return saved === 'mg' || saved === 'en' ? saved : 'fr';
+  });
+  const labels = {fr:['Agenda','Recueils','Bibles','Bibliothèque','Préparer le culte'],mg:['Fandaharana','Hira','Baiboly','Tahiry','Hanomana ny fanompoana'],en:['Agenda','Hymns','Bibles','Library','Prepare service']}[lang];
+  useEffect(() => {
+    const shortcut = (e:KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault(); openDesk(1);
+      }
+    };
+    window.addEventListener('keydown',shortcut);
+    return () => window.removeEventListener('keydown',shortcut);
+  }, []);
   const searchRef = useRef<HTMLInputElement>(null);
   const [view, setView] = useState('chant'); // 'chant' | 'bible' | 'store'
   const [hymneSearchTerm, setHymneSearchTerm] = useState('');
@@ -380,12 +397,17 @@ export function LeftSidebar({ songs, playlist, setPlaylist, onSelectSong, isLoad
     try {
       const { open } = await import('@tauri-apps/plugin-dialog');
       const filePath = await open({
-        filters: [{ name: 'Culte MyProjector', extensions: ['json'] }],
+        filters: [{ name: 'Culte MyProjector', extensions: ['json','myprojector'] }],
         multiple: false,
       });
       if (!filePath || typeof filePath !== 'string') return;
 
-      const contents: string = await invoke('read_playlist_file', { path: filePath });
+      const portable = filePath.toLowerCase().endsWith('.myprojector');
+      if (portable) {
+        const { ask } = await import('@tauri-apps/plugin-dialog');
+        if (!await ask("Importer les médias sur ce poste et remplacer l’agenda actuel ?", {title:'Culte portable'})) return;
+      }
+      const contents: string = await invoke(portable ? 'import_service' : 'read_playlist_file', { path: filePath });
       // `parseService` lève un message explicite : on le laisse remonter.
       const { document, origin, dropped } = parseService(contents);
 
@@ -402,7 +424,7 @@ export function LeftSidebar({ songs, playlist, setPlaylist, onSelectSong, isLoad
         });
       };
 
-      if (playlist.length > 0) {
+      if (!portable && playlist.length > 0) {
         setConfirmDialog({
           title: 'Remplacer l\'agenda en cours ?',
           confirmLabel: 'Remplacer',
@@ -825,56 +847,12 @@ Texte en **gras**, en *italique*, et une liste :
     e.nativeEvent.stopImmediatePropagation(); // Extra safety
     const item = playlist[index];
     
-    const sharedWithOther = playlist.some(
-      (other: any, i: number) => i !== index && other?.lyrics === item?.lyrics
-    );
-    const confirmMessage = ['image', 'video', 'audio', 'document'].includes(item.type)
-      ? (sharedWithOther
-          ? `Supprimer "${item.title}" de l'agenda ?\n\nLe fichier est encore utilisé par un autre élément : il sera conservé.`
-          : `Supprimer "${item.title}" ?\n\nLe fichier stocké sera supprimé définitivement.`)
-      : `Supprimer "${item.title}" de l'agenda ?`;
-
-    // Use custom React dialog instead of window.confirm() which doesn't work in Tauri/WebKit
+    // Les sauvegardes et les autres cultes peuvent encore utiliser ce fichier.
     setConfirmDialog({
-      message: confirmMessage,
-      onConfirm: async () => {
+      message: `Retirer « ${item.title} » de l’agenda ? Les médias restent disponibles dans la bibliothèque.`,
+      onConfirm: () => {
         setConfirmDialog(null);
-        try {
-          // The stored path is an absolute path (from import_media which returns absolute path)
-          if (['image', 'video', 'audio', 'document'].includes(item.type) && item.lyrics) {
-            const lyricsPath = item.lyrics as string;
-            // Handle both absolute paths and relative /media/ paths
-            let absolutePath = lyricsPath;
-            if (lyricsPath.startsWith('/media/') || lyricsPath.startsWith('media/')) {
-              const appDataPath = localStorage.getItem('appDataPath') || '';
-              const stripped = lyricsPath.startsWith('/') ? lyricsPath.slice(1) : lyricsPath;
-              absolutePath = `${appDataPath}/${stripped}`;
-            }
-            // ⚠ Le même fichier peut être utilisé par PLUSIEURS éléments :
-            // un cantique projeté deux fois dans le culte, un document ajouté
-            // à nouveau. Le supprimer parce qu'on retire l'un d'eux casserait
-            // silencieusement les autres — on ne touche au disque que si plus
-            // personne ne s'en sert.
-            const stillUsed = playlist.some(
-              (other: any, i: number) => i !== index && other?.lyrics === lyricsPath
-            );
-            // Only delete if it's a local file (not a URL or youtube)
-            if (!stillUsed
-                && !lyricsPath.startsWith('http') && !lyricsPath.startsWith('blob:') && !lyricsPath.startsWith('data:')) {
-              // ATTENTION : Tauri v2 attend les paramètres en camelCase.
-              // Avec `file_path`, l'appel échouait à chaque fois et le fichier
-              // restait sur le disque — l'erreur était avalée par un warning.
-              await invoke('delete_media', { filePath: absolutePath });
-            }
-          }
-        } catch (err) {
-          // On informe : un échec silencieux laissait le disque se remplir.
-          console.error('Delete media error:', err);
-          alert(`Le fichier n'a pas pu être supprimé du disque :\n${err}\n\nL'élément est retiré de l'agenda.`);
-        }
-        const newList = [...playlist];
-        newList.splice(index, 1);
-        setPlaylist(newList);
+        setPlaylist((current:any[]) => current.filter(row => row !== item));
       }
     });
   };
@@ -978,10 +956,10 @@ Texte en **gras**, en *italique*, et une liste :
       >
         <div className="p-2 bg-[#2b2d31] flex items-center justify-between border-b border-[#18191c]">
            <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2 text-gray-300">
-             <List size={14} /> Agenda
+             <List size={14} /> {labels[0]}
            </span>
            <div className="flex items-center gap-1 relative">
-             <button className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={() => setShowAddMenu(!showAddMenu)}><Plus size={14} /></button>
+             <button title="Ajouter à l’agenda" aria-expanded={showAddMenu} className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={() => setShowAddMenu(!showAddMenu)}><Plus size={14} /></button>
              {showAddMenu && (
                <div className="absolute top-full right-0 mt-1 w-48 bg-[#2b2d31] border border-[#36393f] rounded shadow-xl z-50 py-1">
                  <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addToAgenda(); setShowAddMenu(false); }}><Music size={12} /> Sélection</button>
@@ -1022,6 +1000,10 @@ Texte en **gras**, en *italique*, et une liste :
                   </button>
                </div>
              )}
+             <button className="rounded p-1 text-emerald-300 hover:bg-white/10" title={labels[4]+" · Ctrl+K"} onClick={()=>openDesk(2)}><ClipboardCheck size={15}/></button>
+             {desk>0 && <Suspense fallback={null}><ServiceDesk themeFor={themeFor} initial={desk} playlist={playlist} change={setPlaylist}
+               active={activeSong} favorites={favoriteDbs} select={(item,category)=>{if(view==='store')setView('chant');onSelectSong(item,category);}} split={slideSplit} close={()=>openDesk(0)}
+               lite={lite} setLite={setLite} obs={obs} lang={lang} setLang={v=>{localStorage.setItem("language",v);setLang(v);}}/></Suspense>}
              <button title="Ouvrir un culte enregistré" className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={handleLoadAgenda}><FolderOpen size={14} /></button>
              <button title="Enregistrer ce culte" className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={handleSaveAgenda}><Save size={14} /></button>
              {/* Confirmation obligatoire : ce bouton effaçait tout l'agenda
@@ -1141,13 +1123,13 @@ Texte en **gras**, en *italique*, et une liste :
       <div className="flex-1 flex flex-col min-h-0 bg-[#2f3136]">
         <div className="flex bg-[#202225] text-xs">
           <button className={`flex-1 py-2 font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${view === 'chant' ? 'border-[#5865f2] text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`} onClick={() => setView('chant')}>
-             <Music size={14} /> Recueils
+             <Music size={14} /> {labels[1]}
           </button>
           <button className={`flex-1 py-2 font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${view === 'bible' ? 'border-[#5865f2] text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`} onClick={() => setView('bible')}>
-             <BookOpen size={14} /> Bibles
+             <BookOpen size={14} /> {labels[2]}
           </button>
           <button className={`flex-1 py-2 font-bold border-b-2 transition flex items-center justify-center gap-1.5 ${view === 'store' ? 'border-[#5865f2] text-white' : 'border-transparent text-gray-500 hover:text-gray-300'}`} onClick={() => setView('store')} title="Recueils, bibles, documents, audio, raccourcis…">
-             <LibraryIcon size={14} /> Bibliothèque
+             <LibraryIcon size={14} /> {labels[3]}
           </button>
         </div>
         
@@ -1162,7 +1144,7 @@ Texte en **gras**, en *italique*, et une liste :
               Ouverture de la bibliothèque…
             </div>
           }>
-            <Library
+            <Library lang={lang} count={playlist.length} prepare={openDesk}
               onClose={() => setView('chant')}
               onLoadDb={onLoadDb}
               onAddToPlaylist={(item: any) => setPlaylist([...playlist, item])}
@@ -1234,13 +1216,7 @@ Texte en **gras**, en *italique*, et une liste :
               </div>
               <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
                 {view === 'chant' ? (
-                  isLoading ? <div className="text-xs text-gray-400 text-center mt-4">Chargement...</div> : searchResults.map((song: any) => (
-                    <div key={song.id} style={{ contentVisibility: 'auto', containIntrinsicSize: '0 28px' } as any} className="px-2 py-1 rounded hover:bg-[#3f4147] cursor-pointer flex items-center gap-2 text-xs" onClick={() => { onSelectSong(song, 'hymnes'); focusSlideList(); }}>
-                      <Music size={10} className="text-gray-500" />
-                      <span className="text-gray-400 w-6 font-mono">{song.number}</span>
-                      <span className="text-gray-300 truncate">{song.title}</span>
-                    </div>
-                  ))
+                  isLoading ? <div className="text-xs text-gray-400 text-center mt-4">Chargement...</div> : <HymnList songs={searchResults} select={onSelectSong}/>
                 ) : bibleMode === 'text' ? (
                   <BibleSearchResults
                     query={bibleTextTerm}
@@ -1281,4 +1257,33 @@ Texte en **gras**, en *italique*, et une liste :
       </div>
     </div>
   );
+}
+
+// Le défilement appartient au conteneur commun aux trois modes de recherche.
+function HymnList({songs,select}:{songs:SongItem[];select:(song:SongItem,category:string)=>void}) {
+  const list=useRef<HTMLDivElement>(null);
+  const [range,setRange]=useState([0,40]);
+  useEffect(()=>{
+    const parent=list.current!.parentElement!;
+    parent.scrollTop=0;
+    const update=()=>{
+      const start = Math.max(0,Math.floor(parent.scrollTop/28)-6);
+      setRange([start,start+Math.ceil(parent.clientHeight/28)+14]);
+    };
+    const resize=new ResizeObserver(update);
+    resize.observe(parent);
+    parent.addEventListener('scroll',update,{passive:true});
+    update();
+    return ()=>{resize.disconnect();parent.removeEventListener('scroll',update);};
+  },[songs]);
+  return <div ref={list} className="relative" style={{height:songs.length*28}}>
+    {songs.slice(range[0],range[1]).map((song,i)=>
+      <button key={song.id} style={{top:(range[0]+i)*28}}
+        className="absolute left-0 flex h-[26px] w-full items-center gap-2 rounded px-2 text-left text-xs hover:bg-[#3f4147]"
+        onClick={()=>{select(song,'hymnes');focusSlideList();}}>
+        <Music size={10} className="text-gray-500"/>
+        <span className="w-6 font-mono text-gray-400">{song.number}</span>
+        <span className="truncate text-gray-300">{song.title}</span>
+      </button>)}
+  </div>;
 }

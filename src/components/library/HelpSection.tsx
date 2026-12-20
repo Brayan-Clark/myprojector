@@ -1,6 +1,7 @@
-import { Camera, FileText, Keyboard } from "lucide-react";
+import { Camera, FileText, Keyboard, Search, ClipboardCheck, Monitor } from "lucide-react";
 
 const SHORTCUTS: { keys: string; label: string; highlight?: boolean }[] = [
+  { keys: "Ctrl + K", label: "Rechercher dans l’agenda, les chants et la Bible", highlight: true },
   { keys: "Alt + 1", label: "Vue Recueils" },
   { keys: "Alt + 2", label: "Vue Bibles" },
   { keys: "Alt + 3", label: "Ouvrir la bibliothèque" },
@@ -31,9 +32,37 @@ const FORMATS = [
 ];
 
 /** Aide et raccourcis, déplacés hors de la colonne latérale où ils n'avaient pas leur place. */
-export function HelpSection() {
+const guide = [
+  {
+    icon:Search,
+    title:["Choisir un contenu","Choose a slide","Hisafidy votoaty"],
+    description:["Cherchez un chant ou une référence. Entrée ouvre l’aperçu sans modifier la projection.","Search for a hymn or verse. Press Enter to preview it without changing the live screen.","Mitadiava hira na andininy. Tsindrio Entrée hijerena azy nefa tsy manova ny efijery."],
+    action:["Rechercher","Search","Hikaroka"],
+  },
+  {
+    icon:ClipboardCheck,
+    title:["Préparer l’agenda","Prepare the agenda","Hanomana ny fandaharana"],
+    description:["En régie, utilisez + puis Sélection pour ajouter le contenu. Vérifiez les fichiers et le second écran.","Use + then Selection in the controls to add your content. Check local files and the second display.","Tsindrio + avy eo Sélection mba hanampy votoaty. Hamarino ny rakitra sy ny efijery faharoa."],
+    action:["Vérifier l’agenda","Check agenda","Hanamarina"],
+  },
+  {
+    icon:Monitor,
+    title:["Lancer la projection","Start presenting","Hanomboka"],
+    description:["En régie, cliquez sur Lancer. Sélectionnez une strophe à droite pour la projeter, puis avancez avec les flèches.","Click Lancer in the controls. Select a verse on the right to project it, then use the arrow keys.","Tsindrio Lancer. Safidio eo ankavanana ny andininy haseho, avy eo ampiasao ny zana-tsipìka."],
+    action:["Retour à la régie","Back to controls","Hiverina"],
+  },
+];
+
+export function HelpSection({language,prepare,back}:{language:number;prepare:(tab:number)=>void;back:()=>void}) {
   return (
     <div className="space-y-6">
+      <ol className="grid gap-3 lg:grid-cols-3">
+        {guide.map(({icon:Icon,title,description,action},i)=><li key={i} className="flex flex-col items-start gap-3 rounded-xl border border-white/10 bg-[#202438] p-4">
+          <h3 className="flex items-center gap-2 text-sm font-semibold"><Icon size={17} className="text-indigo-300"/>{i+1}. {title[language]}</h3>
+          <p className="mb-auto text-[13px] leading-relaxed text-slate-300">{description[language]}</p>
+          <button className="rounded-lg bg-indigo-400/15 px-3 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-400/30" onClick={()=>i===2?back():prepare(i+1)}>{action[language]} →</button>
+        </li>)}
+      </ol>
       <section>
         <div className="mb-3 flex items-center gap-2">
           <Keyboard size={15} className="text-[#8891f2]" />
@@ -50,7 +79,7 @@ export function HelpSection() {
               <kbd className="shrink-0 rounded bg-black/40 px-2 py-1 font-mono text-[10px] font-bold text-gray-200">
                 {s.keys}
               </kbd>
-              <span className="min-w-0 flex-1 text-[11px] text-gray-300">{s.label}</span>
+              <span className="min-w-0 flex-1 text-xs text-gray-300">{s.label}</span>
             </div>
           ))}
         </div>

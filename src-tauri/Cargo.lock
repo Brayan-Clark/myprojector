@@ -2462,10 +2462,12 @@ dependencies = [
 
 [[package]]
 name = "myprojector"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
+ "hyper",
+ "hyper-util",
  "if-addrs",
  "ort",
  "reqwest",
@@ -2481,6 +2483,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-updater",
  "tokio",
+ "tokio-rustls",
  "warp",
  "webkit2gtk",
  "windows 0.61.3",

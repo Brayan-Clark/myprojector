@@ -341,7 +341,7 @@ Deux modes dans l'onglet Bible :
 
 - **Référence** — `Jean 3:16` est résolu côté interface (`LeftSidebar`), par
   comparaison de formes normalisées et de `books.short_name`.
-- **Texte** — commande Rust `search_bible`, qui balaie les ~31 000 versets, en
+- **Texte** — commande Rust `search_bible`, qui indexe en mémoire les ~31 000 versets de la dernière traduction, en
   retire le balisage MyBible (`<S>`, `<pb/>`…) et compare des formes sans
   accents ni casse. Tous les mots doivent être présents ; entre guillemets, la
   saisie vaut pour une expression exacte.
@@ -361,8 +361,7 @@ en évidence.
 
 Désactivée par défaut. Une fois activée (Bibliothèque → Télécommande), un
 serveur écoute sur `0.0.0.0:11224` et sert une page mobile autonome. L'accès est
-protégé par un **code à 6 chiffres** régénéré à chaque activation, et seules
-onze actions nommées sont acceptées — ce n'est pas une API générique.
+protégé par un **code à 6 chiffres** régénéré à chaque activation, puis par une validation individuelle sur le PC. Les commandes sont filtrées côté Rust selon le rôle. Le [guide de préparation](PREPARATION.md) décrit les rôles et la configuration HTTPS facultative.
 
 Le Bluetooth n'est pas utilisé : il n'existe pas de canal Bluetooth accessible
 depuis un webview, et le Wi-Fi local couvre le besoin sans appairage.

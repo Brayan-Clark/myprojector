@@ -10,10 +10,11 @@ Construit avec **Tauri 2 + React 19 + TypeScript**. Cible principale : **Linux**
 
 ## Documentation
 
-Quatre documents, à lire selon le besoin :
+Guides du projet
 
 | Document | Quand l'ouvrir |
 |---|---|
+| [docs/PREPARATION.md](docs/PREPARATION.md) | Vérifier et transférer un culte, configurer la télécommande et OBS |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Comprendre comment l'application est faite, où vivent les données, pourquoi certains choix bizarres sont volontaires |
 | [docs/RELEASE.md](docs/RELEASE.md) | Publier une nouvelle version, gérer les clés de signature et la mise à jour automatique |
 | [docs/BIBLIOTHEQUE.md](docs/BIBLIOTHEQUE.md) | Ajouter ou corriger des contenus téléchargeables (documents, audio, Mofon'aina) |

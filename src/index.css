@@ -268,3 +268,11 @@ embed, object, iframe {
   border: 0;
   border-top: 1px solid rgba(255, 255, 255, 0.2);
 }
+
+.mp-panel {scroll-padding-top:58px}
+.mp-panel :is(.text-gray-500,.text-gray-600){color:#a2abc0}
+.mp-panel :is(input,select,button):focus-visible {outline:2px solid #96a2ff;outline-offset:1px}
+.mp-theme {position:relative;display:grid;place-items:center;isolation:isolate;min-height:68px;padding:8px;overflow:hidden;border-radius:9px;background:#161a2b;box-shadow:0 0 0 1px #ffffff20}
+.mp-theme:hover {box-shadow:0 0 0 2px #a6acff}
+.mp-theme img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.mp-theme strong {position:relative;font-size:14px;line-height:1.25;text-shadow:0 1px 4px #000;overflow-wrap:anywhere}

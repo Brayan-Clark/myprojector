@@ -6,7 +6,6 @@ import { slideTextForSpeech } from '../lib/tts/speech';
 import { cleanUrl } from '../lib/media';
 import { PdfViewer } from './lazy';
 import { MarkdownView } from './lazy';
-import { getSlides } from '../lib/slides';
 import { NEXT_KEYS, PREV_KEYS, isTypingTarget, focusSlideList, SLIDE_LIST_ID } from '../lib/keys';
 import { BackgroundVideo } from './BackgroundVideo';
 import { ProjectedVideo } from './ProjectedVideo';
@@ -19,7 +18,7 @@ import { keepsPreviousLayer } from '../lib/transitions';
 import { fittingFontSize, useOverflow } from '../lib/overflow';
 
 export function RightProjection({ 
-  activeSong, projectedSong, projectedVerseIdx, bgImage, textSettings, 
+  activeSong, activeSlides: verses, projectedSong, projectedSlides, projectedVerseIdx, bgImage, textSettings,
   isLiveActive, activeVerseIdx, setActiveVerseIdx, onProject, isBaseScreenProjected,
   setIsBaseScreenProjected, ticker, clock, isContentHidden, isCameraActive, selectedCamera, currentTime,
   overlayColor,
@@ -34,8 +33,8 @@ export function RightProjection({
   };
   const projectedLines = useMemo<string[]>(() => {
     if (!projectedSong) return [];
-    return getSlides(projectedSong, slideSplit)[projectedVerseIdx]?.split('\n') || [];
-  }, [projectedSong, projectedVerseIdx, slideSplit]);
+    return projectedSlides[projectedVerseIdx]?.split('\n') || [];
+  }, [projectedSong, projectedVerseIdx, projectedSlides]);
 
   // La vignette est en 16/9 : sa hauteur découle de la largeur de la colonne.
   // C'est l'échelle qui permet de reproduire fidèlement des tailles exprimées
@@ -103,13 +102,6 @@ export function RightProjection({
   }, [projectedSong?.slideVideos, projectedPdfPage]);
 
   const previewVideoRef = useRef<HTMLVideoElement>(null);
-  // Mémoïsé : `getSlides` renvoyait un TABLEAU NEUF à chaque rendu, et ce
-  // tableau sert de dépendance à l'écouteur clavier plus bas. L'écouteur
-  // global était donc retiré puis réinstallé à chaque rendu du composant.
-  const verses = useMemo(
-    () => (activeSong ? getSlides(activeSong, slideSplit) : []),
-    [activeSong, slideSplit]
-  );
 
   // Ce qui arrivera au prochain appui sur la flèche. Vide sur la dernière
   // diapo : la flèche ramène alors à l'écran d'accueil.
@@ -117,22 +109,11 @@ export function RightProjection({
     ? verses[activeVerseIdx + 1]
     : '';
 
+  // Le contrôleur choisit la diapo, y compris lors d’une reprise.
   useEffect(() => {
-    if (activeSong) {
-      let startIdx = activeSong === projectedSong ? Math.max(0, projectedVerseIdx) : 0;
-      if (activeSong.startVerse && activeSong !== projectedSong) {
-        const foundIdx = verses.findIndex((v: string) => v.trim().startsWith(activeSong.startVerse));
-        if (foundIdx !== -1) startIdx = foundIdx;
-      }
-      setActiveVerseIdx(startIdx);
-      
-      // Initial scroll
-      setTimeout(() => {
-        document.getElementById(`verse-${startIdx}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 100);
-    }
-  }, [activeSong]);
-  
+    if (activeVerseIdx >= verses.length && verses.length) setActiveVerseIdx(verses.length - 1);
+  }, [activeVerseIdx, verses.length, setActiveVerseIdx]);
+
   // Auto-scroll the list to keep the selection visible
   useEffect(() => {
     if (activeVerseIdx !== -1) {
@@ -141,7 +122,7 @@ export function RightProjection({
         el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     }
-  }, [activeVerseIdx]);
+  }, [activeVerseIdx, activeSong]);
 
   /**
    * Saut direct : on tape le numéro de la diapo, Entrée valide.
@@ -459,7 +440,7 @@ export function RightProjection({
                         }}
                      >
                         <MarkdownView
-                           content={getSlides(projectedSong, slideSplit)[projectedVerseIdx] || ''}
+                           content={projectedSlides[projectedVerseIdx] || ''}
                            variant="preview"
                            style={{
                               fontFamily: fontStack(textSettings?.fontFamily),

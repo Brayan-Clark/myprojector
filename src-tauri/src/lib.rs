@@ -13,6 +13,8 @@ use warp::Filter;
 
 mod voice;
 mod hotspot;
+mod portable;
+mod remote;
 
 fn get_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let path = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -413,6 +415,8 @@ fn copy_dir_recursive(src: &PathBuf, dst: &PathBuf) -> Result<(), String> {
 // must be plain file names, never paths.
 fn safe_component(name: &str) -> Result<(), String> {
     if name.is_empty()
+        || name == "."
+        || name.contains(':')
         || name.contains('/')
         || name.contains('\\')
         || name.contains("..")
@@ -695,7 +699,7 @@ fn fetch_bible_blocking(app_handle: &tauri::AppHandle, db_name: &str, book: Opti
 // l'utilisateur peut avoir téléchargées ou sauvegardées.
 // ---------------------------------------------------------------------------
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct BibleHit {
     pub book: String,
     pub abbr: Option<String>,
@@ -802,42 +806,58 @@ fn search_bible_blocking(
         return Err(format!("Database not found at {:?}", db_path));
     }
 
-    let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
-    let mut stmt = conn
-        .prepare(
-            "
-        SELECT b.long_name, b.short_name, v.chapter, v.verse, v.text
-        FROM verses v
-        JOIN books b ON v.book_number = b.book_number
-        ORDER BY v.book_number, v.chapter, v.verse
-    ",
-        )
-        .map_err(|e| e.to_string())?;
-
-    let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
-    let mut hits = Vec::new();
-
-    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-        let raw: String = row.get(4).map_err(|e| e.to_string())?;
-        let text = strip_markup(&raw);
-        let folded = fold(&text);
-        if !terms.iter().all(|t| folded.contains(t.as_str())) {
-            continue;
-        }
-        hits.push(BibleHit {
-            book: row.get(0).map_err(|e| e.to_string())?,
-            abbr: row.get(1).unwrap_or(None),
-            chapter: row.get(2).map_err(|e| e.to_string())?,
-            verse: row.get(3).map_err(|e| e.to_string())?,
-            text,
-        });
-        // On s'arrête net : au-delà, la liste n'est plus lisible et le
-        // balayage complet d'un mot très courant coûterait pour rien.
-        if hits.len() >= limit {
-            break;
-        }
+    // Une seule traduction en mémoire. SQLite détecte les modifications
+    // validées par les autres connexions, y compris en mode WAL.
+    struct Index {
+        path: PathBuf,
+        modified: SystemTime,
+        conn: Connection,
+        version: i64,
+        rows: Vec<(BibleHit, String)>,
     }
+    static CACHE: OnceLock<Mutex<Option<Index>>> = OnceLock::new();
+    let mut slot = CACHE.get_or_init(Default::default).lock().map_err(|e| e.to_string())?;
+    let modified = fs::metadata(&db_path).and_then(|m| m.modified()).map_err(|e| e.to_string())?;
+    let version = |conn: &Connection| conn.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0));
+    let valid = slot.as_ref().is_some_and(|idx| idx.path == db_path && idx.modified == modified
+        && version(&idx.conn).ok() == Some(idx.version));
+    if !valid {
+        *slot = None;
+        let conn = Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        let version = version(&conn).map_err(|e| e.to_string())?;
+        let mut entries = Vec::new();
+        {
+            let mut stmt = conn
+                .prepare(
+                    "
+                SELECT b.long_name, b.short_name, v.chapter, v.verse, v.text
+                FROM verses v
+                JOIN books b ON v.book_number = b.book_number
+                ORDER BY v.book_number, v.chapter, v.verse
+            ",
+                )
+                .map_err(|e| e.to_string())?;
 
+            let mut rows = stmt.query([]).map_err(|e| e.to_string())?;
+            while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+                let text = strip_markup(&row.get::<_, String>(4).map_err(|e| e.to_string())?);
+                let folded = fold(&text);
+                entries.push((BibleHit {
+                    book: row.get(0).map_err(|e| e.to_string())?,
+                    abbr: row.get(1).unwrap_or(None),
+                    chapter: row.get(2).map_err(|e| e.to_string())?,
+                    verse: row.get(3).map_err(|e| e.to_string())?,
+                    text,
+                }, folded));
+            }
+        }
+        *slot = Some(Index { path: db_path, modified, conn, version, rows: entries });
+    }
+    let hits = slot.as_ref().into_iter().flat_map(|idx| &idx.rows)
+        .filter(|(_, folded)| terms.iter().all(|t| folded.contains(t.as_str())))
+        .take(limit.min(300))
+        .map(|(hit, _)| hit.clone()).collect();
     Ok(hits)
 }
 
@@ -1837,94 +1857,7 @@ fn pairing_limit_expires() {
     assert!(attempts.check("123456", "123456"));
 }
 
-const REMOTE_PAGE: &str = r##"<!doctype html><html lang="fr"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#1a1b1e"><title>MyProjector</title><style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-body{margin:0;font-family:system-ui,sans-serif;background:#1a1b1e;color:#eee;
-display:flex;flex-direction:column;min-height:100dvh;padding:14px;gap:10px}
-h1{font-size:13px;margin:0;text-align:center;color:#8891f2;letter-spacing:.18em}
-input{width:100%;padding:13px;font-size:19px;text-align:center;letter-spacing:.3em;
-border-radius:10px;border:1px solid #333;background:#232428;color:#fff}
-#now{background:#232428;border:1px solid #2f3136;border-radius:10px;padding:10px 12px;min-height:52px}
-#dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#666;margin-right:6px}
-#dot.on{background:#22c55e}
-#t{font-size:14px;font-weight:700;margin:2px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#s{font-size:11px;color:#8a8d93}
-button{border:0;border-radius:12px;background:#2b2d31;color:#fff;font-size:15px;
-font-weight:700;padding:16px 10px;cursor:pointer;transition:background .1s}
-button:active{background:#5865f2}
-.nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.nav button{font-size:20px;padding:30px 10px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
-.b{background:#000;border:1px solid #444}.w{background:#e5e5e5;color:#111}
-.lab{font-size:10px;color:#666;text-transform:uppercase;letter-spacing:.12em;margin:4px 0 -2px}
-#msg{text-align:center;font-size:12px;min-height:16px;color:#888;margin:0}
-</style></head><body>
-<h1>MYPROJECTOR</h1>
-<input id="code" inputmode="numeric" maxlength="6" placeholder="code">
-<div id="now"><span id="dot"></span><span id="s">en attente…</span><p id="t">—</p></div>
-
-<div class="nav">
-<button onclick="cmd('prev')">&#9650;<br>PRÉCÉDENT</button>
-<button onclick="cmd('next')">&#9660;<br>SUIVANT</button>
-</div>
-
-<p class="lab">Écran</p>
-<div class="g3">
-<button class="b" onclick="cmd('black')">Noir</button>
-<button class="w" onclick="cmd('white')">Blanc</button>
-<button onclick="cmd('normal')">Reprendre</button>
-</div>
-
-<p class="lab">Projection</p>
-<div class="grid">
-<button onclick="cmd('live')">Direct on/off</button>
-<button onclick="cmd('base')">Écran d'accueil</button>
-<button onclick="cmd('start')">Démarrer l'agenda</button>
-<button onclick="cmd('hide')">Masquer le texte</button>
-</div>
-
-<p class="lab">Affichage</p>
-<div class="grid">
-<button onclick="cmd('clock')">Horloge</button>
-<button onclick="cmd('ticker')">Bandeau</button>
-</div>
-
-<p id="msg"></p>
-<script>
-var i=document.getElementById('code'),m=document.getElementById('msg');
-var t=document.getElementById('t'),st=document.getElementById('s'),dot=document.getElementById('dot');
-localStorage.removeItem('c');
-var refused=false;
-i.oninput=function(){refused=false;m.textContent=''};
-function request(path,method){
-  return fetch(path,{method:method,headers:{'X-Projector-Code':i.value},cache:'no-store'}).then(function(r){
-    if(!r.ok){refused=true;m.textContent='Code refusé. Après 10 erreurs, patientez une minute.'}
-    return r;
-  });
-}
-function cmd(a){
-  if(i.value.length!==6){m.textContent="Entrez le code affiché sur l'ordinateur";return}
-  request('/cmd/'+a,'POST').then(function(r){
-    if(r.ok)m.textContent='';
-    if(r.ok&&navigator.vibrate)navigator.vibrate(20);
-    setTimeout(poll,250);
-  }).catch(function(){m.textContent='Hors de portée'});
-}
-function poll(){
-  if(i.value.length!==6||refused)return;
-  request('/state','GET').then(function(r){return r.ok?r.json():null}).then(function(d){
-    if(!d)return;
-    dot.className=d.live?'on':'';
-    st.textContent=d.live?(d.base?'Écran d\'accueil':'En direct'):'Projection coupée';
-    t.textContent=d.title||'—';
-    if(d.slides>1)st.textContent+=' · diapo '+(d.slide+1)+'/'+d.slides;
-  }).catch(function(){});
-}
-poll();setInterval(poll,2000);
-</script></body></html>"##;
+const REMOTE_PAGE: &str = include_str!("remote.html");
 
 #[derive(Serialize)]
 struct RemoteStatus {
@@ -1932,14 +1865,17 @@ struct RemoteStatus {
     code: String,
     port: u16,
     urls: Vec<String>,
+    devices: std::collections::BTreeMap<String,String>,
 }
 
 fn current_remote_status(enabled: bool) -> RemoteStatus {
+    let scheme = if std::env::var_os("MYPROJECTOR_TLS_CERT").is_some() { "https" } else { "http" };
     RemoteStatus {
         enabled,
+        devices: remote::list(),
         code: remote_code_slot().lock().map(|c| c.clone()).unwrap_or_default(),
         port: REMOTE_PORT,
-        urls: local_addresses().iter().map(|a| format!("http://{}:{}", a, REMOTE_PORT)).collect(),
+        urls: local_addresses().iter().map(|a| format!("{scheme}://{}:{}", a, REMOTE_PORT)).collect(),
     }
 }
 
@@ -1959,6 +1895,7 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
             }
         }
         if let Ok(mut code) = remote_code_slot().lock() { code.clear(); }
+        remote::clear();
         return Ok(current_remote_status(false));
     }
 
@@ -1971,6 +1908,8 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, REMOTE_PORT))
         .map_err(|e| format!("Port de la télécommande indisponible : {e}"))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let tls = remote::tls()?;
+    remote::clear();
     let code = generate_code()?;
     if let Ok(mut c) = remote_code_slot().lock() {
         *c = code.clone();
@@ -1991,48 +1930,75 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
             use tauri::Emitter;
 
             let page = warp::path::end()
-                .map(|| warp::reply::html(REMOTE_PAGE));
+                .map(|| warp::reply::html(REMOTE_PAGE.to_owned()));
 
             let attempts = std::sync::Arc::new(Mutex::new(PairingAttempts::default()));
             let auth = warp::header::optional::<String>("x-projector-code")
-                .map(move |given: Option<String>| {
-                    let Some(given) = given else { return false; };
-                    remote_code_slot().lock().is_ok_and(|current| *current == code)
-                        && attempts.lock().is_ok_and(|mut a| a.check(&given, &code))
+                .and(warp::header::optional::<String>("x-projector-device"))
+                .map(move |given: Option<String>, device:Option<String>| {
+                    let Some(given) = given else { return String::new(); };
+                    if remote_code_slot().lock().is_ok_and(|current| *current == code)
+                        && attempts.lock().is_ok_and(|mut a| a.check(&given, &code)) {
+                        return remote::role(&device.unwrap_or_default());
+                    }
+                    String::new()
                 });
             let cmd = warp::path!("cmd" / String).and(warp::post()).and(auth.clone())
-                .map(move |action: String, authorized: bool| {
-                    if !authorized {
-                        return warp::reply::with_status("code refusé", warp::http::StatusCode::FORBIDDEN);
-                    }
-                    // Liste blanche stricte : rien d'autre ne passe.
-                    let allowed = [
-                        "next", "prev", "black", "white", "normal", "hide",
-                        "live", "base", "start", "clock", "ticker",
-                    ];
-                    if !allowed.contains(&action.as_str()) {
-                        return warp::reply::with_status("action inconnue", warp::http::StatusCode::BAD_REQUEST);
+                .map(move |action: String, role: String| {
+                    if !remote::allowed(&role,&action) {
+                        return warp::reply::with_status("commande refusée".to_owned(), warp::http::StatusCode::FORBIDDEN);
                     }
                     let _ = handle.emit("remote_command", action);
-                    warp::reply::with_status("ok", warp::http::StatusCode::OK)
+                    warp::reply::with_status("ok".to_owned(), warp::http::StatusCode::OK)
                 });
 
             // État courant : lu par la page du téléphone toutes les 2 s.
             // Protégé par le même code que les commandes.
-            let state = warp::path!("state").and(warp::get()).and(auth).map(move |authorized: bool| {
-                if !authorized {
+            let state = warp::path!("state").and(warp::get()).and(auth).map(move |role: String| {
+                if role == "pending" {
+                    return warp::reply::with_status(String::from("{}"),warp::http::StatusCode::ACCEPTED);
+                }
+                if !matches!(role.as_str(), "operator"|"speaker"|"reader") {
                     return warp::reply::with_status(
                         String::from("{}"), warp::http::StatusCode::FORBIDDEN,
                     );
                 }
                 let body = remote_state_slot().lock().map(|s| s.clone()).unwrap_or_else(|_| "{}".into());
-                warp::reply::with_status(body, warp::http::StatusCode::OK)
+                let mut data = serde_json::from_str::<serde_json::Value>(&body).unwrap_or_else(|_|serde_json::json!({}));
+                if !data.is_object() {data=serde_json::json!({});}
+                data["role"]=role.into();
+                warp::reply::with_status(data.to_string(), warp::http::StatusCode::OK)
             });
 
             let routes = page.or(cmd).or(state)
                 .with(warp::reply::with::header("cache-control", "no-store"))
                 .with(warp::reply::with::header("x-frame-options", "DENY"));
             let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
+            if let Some(tls) = tls {
+                let mut rx = rx;
+                let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
+                loop {
+                    tokio::select! {
+                        _ = &mut rx => break,
+                        conn = listener.accept() => {
+                            let Ok((stream,_)) = conn else {break};
+                            let Ok(permit) = permits.clone().try_acquire_owned() else {continue};
+                            let acceptor = tls.clone();
+                            let service = hyper_util::service::TowerToHyperService::new(warp::service(routes.clone()));
+                            tokio::spawn(async move {
+                                let _permit = permit;
+                                let _ = tokio::time::timeout(std::time::Duration::from_secs(15), async move {
+                                    if let Ok(stream) = acceptor.accept(stream).await {
+                                        let _ = hyper::server::conn::http1::Builder::new()
+                                            .serve_connection(hyper_util::rt::TokioIo::new(stream),service).await;
+                                    }
+                                }).await;
+                            });
+                        }
+                    }
+                }
+                return;
+            }
             // `graceful` reçoit le signal d'extinction envoyé par set_remote_enabled(false).
             warp::serve(routes)
                 .incoming(listener)
@@ -2337,18 +2303,21 @@ fn list_media_files(app_handle: tauri::AppHandle) -> Result<Vec<LibraryFile>, St
         return Ok(Vec::new());
     }
     let mut files = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
-        let path = entry.path();
-        if !path.is_file() { continue; }
-        let filename = match path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n.to_string(),
-            None => continue,
-        };
-        files.push(LibraryFile {
-            filename,
-            path: path.to_string_lossy().to_string(),
-            size: file_size(&path),
-        });
+    let mut dirs = vec![dir.clone()];
+    while let Some(folder) = dirs.pop() {
+        for entry in fs::read_dir(&folder).map_err(|e| e.to_string())?.flatten() {
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else { continue };
+            if kind.is_dir() && folder == dir && entry.file_name().to_string_lossy().starts_with("culte-") {
+                dirs.push(path);
+            } else if kind.is_file() {
+                files.push(LibraryFile {
+                    filename: path.strip_prefix(&dir).unwrap_or(&path).to_string_lossy().to_string(),
+                    path: path.to_string_lossy().to_string(),
+                    size: file_size(&path),
+                });
+            }
+        }
     }
     files.sort_by(|a, b| b.size.cmp(&a.size));
     Ok(files)
@@ -2790,7 +2759,7 @@ fn delete_background(app_handle: tauri::AppHandle, file_path: String) -> Result<
     let mut root = get_data_root(&app_handle)?;
     root.push("backgrounds");
     
-    if !bg_path.starts_with(&root) {
+    if !bg_path.canonicalize().map_err(|e| e.to_string())?.starts_with(root.canonicalize().map_err(|e| e.to_string())?) {
         return Err("Accès refusé: le fichier est en dehors du dossier backgrounds".to_string());
     }
 
@@ -2808,7 +2777,7 @@ fn delete_media(app_handle: tauri::AppHandle, file_path: String) -> Result<(), S
     let mut root = get_data_root(&app_handle)?;
     root.push("media");
     
-    if !media_path.starts_with(&root) {
+    if !media_path.canonicalize().map_err(|e| e.to_string())?.starts_with(root.canonicalize().map_err(|e| e.to_string())?) {
         return Err("Accès refusé".to_string());
     }
 
@@ -3560,7 +3529,7 @@ pub fn run() {
                             "https://tauri.localhost",
                             "tauri://localhost", // prod macOS
                         ])
-                        .allow_methods(vec!["GET", "POST", "OPTIONS"])
+                        .allow_methods(vec!["GET", "HEAD", "POST", "OPTIONS"])
                         .allow_headers(vec!["Range", "Content-Type", "Accept", "Origin"]);
 
                     // Bloque le DNS rebinding : on refuse toute requête dont l'en-tête
@@ -3570,18 +3539,22 @@ pub fn run() {
                             match host {
                                 Some(h) if {
                                     let p = MEDIA_PORT.load(std::sync::atomic::Ordering::Relaxed);
-                                    h.starts_with(&format!("127.0.0.1:{p}")) || h.starts_with(&format!("localhost:{p}"))
+                                    h == format!("127.0.0.1:{p}") || h == format!("localhost:{p}")
                                 } => Ok(()),
                                 Some(_) => Err(warp::reject::reject()),
-                                None => Ok(()),
+                                None => Err(warp::reject::reject()),
                             }
                         })
                         .untuple_one();
                     
-                    // On ne sert QUE le dossier AppData pour plus de stabilité
+                    // Les réglages, sauvegardes et voix restent hors du serveur média.
                     let fs_route = host_ok
                         .and(warp::path("fs"))
-                        .and(warp::fs::dir(_app_data_path));
+                        .and(
+                            warp::path("media").and(warp::fs::dir(_app_data_path.join("media")))
+                            .or(warp::path("backgrounds").and(warp::fs::dir(_app_data_path.join("backgrounds"))))
+                            .or(warp::path("data").and(warp::fs::dir(_app_data_path.join("data"))))
+                        );
 
                     // Relais des pistes distantes, par tranches (voir `relay_audio`).
                     let audio_route = host_ok
@@ -3774,6 +3747,8 @@ pub fn run() {
             optimize_all_media,
             get_app_data_path,
             read_text_file,
+            portable::export_service,
+            portable::import_service,
             save_playlist_file,
             read_playlist_file,
             download_library_file,
@@ -3794,6 +3769,7 @@ pub fn run() {
             remote_status,
             set_remote_enabled,
             set_remote_state,
+            remote::remote_role,
             clear_audio_cache,
             clean_partial_downloads,
             cache_manifest,

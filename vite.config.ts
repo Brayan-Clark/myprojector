@@ -42,8 +42,8 @@ export default defineConfig(async () => ({
   test: {
     include: ["src/lib/**/*.test.ts"],
     environment: "node",
-    // Ces tests ne touchent ni au disque ni à un état global : un worker par
-    // fichier ne protège de rien et coûte ~240 ms de démarrage chacun.
-    isolate: false,
+    // Le catalogue remplace invoke et localStorage. Ne pas partager ces
+    // modules avec les autres tests selon leur ordre de lancement.
+    isolate: true,
   },
 }));

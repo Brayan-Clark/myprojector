@@ -47,7 +47,7 @@ export function UpdateBanner() {
   };
 
   return (
-    <div className="fixed bottom-5 right-5 z-[300] w-80 rounded-lg border border-[#5865f2]/50 bg-[#232428] p-4 shadow-2xl shadow-black/60">
+    <div className="fixed bottom-5 right-5 z-[140] w-80 rounded-lg border border-[#5865f2]/50 bg-[#232428] p-4 shadow-2xl shadow-black/60">
       <div className="flex items-start gap-3">
         <ArrowUpCircle size={18} className="mt-0.5 shrink-0 text-[#8891f2]" />
         <div className="min-w-0 flex-1">

@@ -1,11 +1,27 @@
 import { useEffect, useState } from "react";
 import { Check, Palette, Save, Trash2 } from "lucide-react";
+import { fontStack } from "../../lib/fonts";
 import { cleanUrl } from "../../lib/media";
 import { bgMediaStyle, veilStyle } from "../../lib/bgStyle";
 import {
-  captureTheme, describeTheme, loadThemes, saveThemes, type Theme, type ThemeValue,
+  captureTheme,
+  describeTheme,
+  loadThemes,
+  saveThemes,
+  type Theme,
+  type ThemeValue,
 } from "../../lib/themes";
 import { Popover } from "./ui";
+
+const presets = [
+  ["Sekoly Sabata", "Inter", "#fff2c4", "tree.png", "#123d39"],
+  ["Fotoam-pivavahana", "Lora", "#fff", "sunset.jpg", "#442548"],
+  ["Toriteny", "Merriweather", "#eefffd", "tree.png", "#102749"],
+  ["Fiderana", "Montserrat", "#ffe296", "sunset.jpg", "#632a12"],
+  ["Sainte Cène", "Lora", "#ffdfdb", "sunset.jpg", "#550c21"],
+  ["Baptême", "Poppins", "#dcf4ff", "tree.png", "#064564"],
+  ["Mariage", "Playfair Display", "#fff0fa", "sunset.jpg", "#70284d"],
+];
 
 /**
  * Enregistrer / rappeler une apparence complète.
@@ -53,9 +69,19 @@ export function ThemesMenu({
     if (!label) return;
     // Même nom = on remplace, plutôt que d'accumuler des doublons qu'on ne
     // saurait plus distinguer dans la liste.
-    const existing = themes.find((t) => t.name.toLowerCase() === label.toLowerCase());
-    const theme = captureTheme(label, current, existing?.id ?? `${label}-${themes.length}`);
-    persist(existing ? themes.map((t) => (t.id === existing.id ? theme : t)) : [...themes, theme]);
+    const existing = themes.find(
+      (t) => t.name.toLowerCase() === label.toLowerCase(),
+    );
+    const theme = captureTheme(
+      label,
+      current,
+      existing?.id ?? `${label}-${themes.length}`,
+    );
+    persist(
+      existing
+        ? themes.map((t) => (t.id === existing.id ? theme : t))
+        : [...themes, theme],
+    );
     setName("");
   };
 
@@ -66,12 +92,15 @@ export function ThemesMenu({
   };
 
   return (
-    <Popover open={open} onClose={onClose} title="Thèmes d'apparence" width={300}>
+    <Popover
+      open={open}
+      onClose={onClose}
+      title="Thèmes d'apparence"
+      width={365}
+    >
       {scopeLabel && (
-        <p className="rounded border border-[#5865f2]/30 bg-[#5865f2]/10 px-2 py-1.5 text-[10px] leading-relaxed text-gray-300">
-          Enregistre et applique l'apparence de{" "}
-          <span className="font-bold text-[#8891f2]">{scopeLabel}</span> : police, couleurs,
-          fond, entête et transition.
+        <p className="rounded-lg bg-indigo-400/10 px-3 py-2 text-xs text-indigo-100">
+          Appliquer à <strong>{scopeLabel}</strong>
         </p>
       )}
 
@@ -79,7 +108,9 @@ export function ThemesMenu({
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") handleSave(); }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleSave();
+          }}
           placeholder="Nom du thème (ex : Noël)"
           className="h-[26px] min-w-0 flex-1 rounded border border-[#36393f] bg-[#1e1f22] px-2 text-[11px] text-gray-100 outline-none focus:border-[#5865f2] placeholder:text-gray-600"
         />
@@ -94,10 +125,56 @@ export function ThemesMenu({
         </button>
       </div>
 
+      <div className="grid grid-cols-2 gap-2">
+        {presets.map(([name, fontFamily, color, file, veilColor]) => {
+          const bgImage = "/backgrounds/" + file;
+          const bgFilters = {
+            ...current.bgFilters,
+            brightness: 70,
+            veil: 49,
+            blur: 0,
+            veilColor,
+          };
+          return (
+            <button
+              key={name}
+              type="button"
+              className="mp-theme"
+              title={name + " · " + fontFamily}
+              onClick={() =>
+                onApply({
+                  textSettings: {
+                    ...current.textSettings,
+                    color,
+                    fontFamily,
+                    align: name === "Toriteny" ? "left" : "center",
+                    isBold: true,
+                  },
+                  bgImage,
+                  bgFilters,
+                  transition: {
+                    type: name === "Toriteny" ? "none" : "fade",
+                    duration: 240,
+                  },
+                })
+              }
+            >
+              <img src={bgImage} alt="" style={bgMediaStyle(bgFilters)} />
+              <span
+                className="absolute inset-0"
+                style={veilStyle(bgFilters) ?? undefined}
+              />
+              <strong style={{ fontFamily: fontStack(fontFamily), color }}>
+                {name}
+              </strong>
+            </button>
+          );
+        })}
+      </div>
+      <h3 className="text-xs font-semibold text-indigo-200">Mes thèmes</h3>
       {themes.length === 0 ? (
         <p className="text-[11px] leading-relaxed text-gray-500">
-          Aucun thème pour l'instant. Réglez une apparence qui vous plaît, donnez-lui un nom,
-          et vous la retrouverez ici d'un clic.
+          Donnez un nom à vos réglages actuels pour les retrouver ici.
         </p>
       ) : (
         <div className="space-y-1">
@@ -120,7 +197,10 @@ export function ThemesMenu({
                   <div className="h-full w-full bg-[#2b2d31]" />
                 )}
                 {veilStyle(t.value.bgFilters) && (
-                  <div className="absolute inset-0" style={veilStyle(t.value.bgFilters)!} />
+                  <div
+                    className="absolute inset-0"
+                    style={veilStyle(t.value.bgFilters)!}
+                  />
                 )}
                 <span
                   className="absolute inset-0 flex items-center justify-center text-[8px] font-bold"
@@ -140,8 +220,12 @@ export function ThemesMenu({
                 className="min-w-0 flex-1 text-left"
                 title="Appliquer ce thème à la portée en cours"
               >
-                <div className="truncate text-[11px] font-bold text-gray-100">{t.name}</div>
-                <div className="truncate text-[9px] text-gray-500">{describeTheme(t)}</div>
+                <div className="truncate text-[11px] font-bold text-gray-100">
+                  {t.name}
+                </div>
+                <div className="truncate text-[9px] text-gray-500">
+                  {describeTheme(t)}
+                </div>
               </button>
 
               {applied === t.id ? (
@@ -180,8 +264,8 @@ export function ThemesMenu({
 
       <p className="flex items-start gap-1.5 border-t border-[#1e1f22] pt-2.5 text-[10px] leading-relaxed text-gray-500">
         <Palette size={12} className="mt-0.5 shrink-0" />
-        Un thème est une copie : l'appliquer écrit les valeurs dans la portée choisie.
-        Le modifier ensuite ne change rien aux diapos déjà réglées.
+        Un thème est une copie : l'appliquer écrit les valeurs dans la portée
+        choisie. Le modifier ensuite ne change rien aux diapos déjà réglées.
       </p>
     </Popover>
   );

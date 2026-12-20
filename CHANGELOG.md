@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 0.5.0 — Préparation et projection
+
+- La bibliothèque propose un accueil hors ligne, la recherche de rubriques et un guide de première projection. Le menu Thèmes montre les fonds et les polices avant application. Sur téléphone, seules les commandes autorisées sont affichées.
+- **Agenda → Préparer le culte** regroupe la recherche (Ctrl+K), le contrôle des médias et passages, les arrangements de louange et dix sauvegardes locales.
+- Le format portable `.myprojector` permet de transférer le programme avec ses fichiers locaux. Les agendas JSON restent lisibles.
+- Les listes de chants affichent uniquement les lignes proches de la zone visible. La recherche biblique conserve en mémoire la dernière traduction normalisée.
+- Les fenêtres de projection et de retour ne modifient plus l’état de reprise. La caméra attend une activation explicite. Le mode PC modeste réduit les effets graphiques.
+- Sept modèles de thèmes et une sortie de texte sur fond vert pour OBS sont disponibles. La navigation principale de gauche et les commandes de préparation sont proposées en français, malgache et anglais.
+- La télécommande demande une validation par téléphone avec choix du rôle. Le QR contient uniquement l’adresse. HTTPS est configurable avec un certificat et une clé PEM. Sans configuration, la télécommande utilise HTTP sur réseau privé.
+- Voir le [guide de préparation](docs/PREPARATION.md) pour les limites de l’export, les réglages et la reprise.
+
 ## 0.4.0
 
 ### Lecture et projection

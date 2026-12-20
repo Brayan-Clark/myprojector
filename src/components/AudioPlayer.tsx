@@ -47,7 +47,7 @@ export function AudioPlayer({ song }: { song: any }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadedFor = useRef<string | null>(null);
 
-  const trackKey = track ? `${track.collection}/${track.filename}` : null;
+  const trackKey = track ? song?.portableAudio || `${track.collection}/${track.filename}` : null;
 
   /**
    * Remet l'élément à l'état vierge.
@@ -193,6 +193,10 @@ export function AudioPlayer({ song }: { song: any }) {
     try {
       const { listInstalled } = await import("../lib/library");
       const { cleanUrl } = await import("../lib/media");
+      if (typeof song?.portableAudio === "string") {
+        const url = cleanUrl(song.portableAudio);
+        if (url?.startsWith("http://127.0.0.1:")) { setIsOffline(true); return url; }
+      }
       const files = await listInstalled("audio", track.collection);
       const local = files.find((f) => f.filename === track.filename);
       if (local) {
