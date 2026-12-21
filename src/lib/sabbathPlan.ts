@@ -138,16 +138,9 @@ async function findMeditation(date: string): Promise<PlanParts["meditation"]> {
 /**
  * Choisit le trimestre à prendre.
  *
- * ⚠ Plusieurs trimestres couvrent la même semaine dans la même classe. En
- * malgache, « Lesona Lehibe » publie à la fois la leçon principale et son
- * livre compagnon « Boky Mivelatra ». Prendre simplement le premier de la
- * liste donnait le COMPAGNON — vérifié contre l'API : utile en étude
- * personnelle, mais ce n'est pas la leçon que la classe suit.
- *
- * Le chemin d'API distingue les deux : la leçon principale s'écrit
- * `<langue>/ss/<année>-<trimestre>`, les variantes ajoutent un suffixe
- * (`-cc` pour le compagnon, `-cq` pour les jeunes, `-pb`…). On préfère donc
- * la forme sans suffixe.
+ * Pour la préparation automatique, privilégier la leçon adulte sans
+ * suffixe. La v3 classe parfois « Boky Mivelatra » (-cc, Lesona Zatovo)
+ * dans le même groupe. Le catalogue v2 rétablit les classes dans les filtres.
  *
  * Choisir la CLASSE reste un parti pris assumé : il n'y a pas de bonne réponse
  * automatique entre « Classe des Adultes » et « InVerse ». La génération sert

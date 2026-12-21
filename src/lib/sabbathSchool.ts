@@ -1,3 +1,4 @@
+import { fetchQuarterLabels, regroup } from "./quarterGroups";
 // École du Sabbat : langues, classes, trimestres et leçons.
 //
 // Les données viennent de l'API publique qui alimente l'application mobile
@@ -275,10 +276,16 @@ export async function fetchLanguages(): Promise<Cached<SsLanguage[]>> {
 export async function fetchIndex(lang: string): Promise<Cached<SsIndex>> {
   const key = `index:${lang}`;
   try {
-    const data = await fetchFirst(hostsFor(`${lang}/ss/index.json`));
+    const [data, fresh] = await Promise.all([
+      fetchFirst(hostsFor(`${lang}/ss/index.json`)), fetchQuarterLabels(lang),
+    ]);
+    const labelsKey = "classes:" + lang;
+    const previous = readCache<Record<string, string>>(labelsKey);
+    const labels = { ...previous, ...fresh };
+    if (Object.keys(fresh).some(id => fresh[id] !== previous?.[id])) writeCache(labelsKey, labels);
     const categories: string[] = [];
     const quarterlies: SsQuarterly[] = [];
-    for (const group of data?.groups || []) {
+    for (const group of regroup(data?.groups, labels)) {
       const groupTitle = typeof group?.title === "string" ? group.title.trim() : "";
       if (groupTitle && !categories.includes(groupTitle)) categories.push(groupTitle);
       for (const res of group?.resources || []) {

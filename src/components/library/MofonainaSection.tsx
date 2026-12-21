@@ -100,7 +100,7 @@ export function MofonainaSection({ search, onAddToPlaylist }: {
       if (!q?.file) continue;
       byFile.set(q.file, { filename: q.file, label: q.titre || labelOf(q.file), meta: q });
     }
-    return [...byFile.values()].sort((a, b) => b.filename.localeCompare(a.filename));
+    return [...byFile.values()].filter(q => /^\d{4}-Q[1-4]\.json$/i.test(q.filename)).sort((a, b) => b.filename.localeCompare(a.filename));
   }, [files, manifest, installed]);
 
   const open = async (filename: string) => {

@@ -10,6 +10,27 @@ interface DiagCheck {
   detail: string; fix: string | null;
 }
 
+// Un échantillon local sans piste audio vérifie le décodage par la WebView,
+// y compris lorsque le registre GStreamer diffère de celui du terminal.
+function decodeH264(): Promise<boolean> {
+  return new Promise(resolve => {
+    const video = document.createElement("video");
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      video.onloadeddata = video.onerror = null;
+      video.removeAttribute("src");
+      video.load();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 5000);
+    video.muted = true;
+    video.preload = "auto";
+    video.onloadeddata = () => finish(true);
+    video.onerror = () => finish(false);
+    video.src = "/h264-check.mp4";
+  });
+}
+
 const STYLES = {
   ok:    { icon: Check,          color: "text-emerald-400", ring: "border-emerald-500/25", bg: "bg-emerald-500/[0.06]" },
   warn:  { icon: AlertTriangle,  color: "text-amber-400",   ring: "border-amber-500/25",   bg: "bg-amber-500/[0.06]" },
@@ -32,7 +53,10 @@ export function DiagnosticSection() {
     setError(null);
     setChecks(null);
     try {
-      setChecks(await invoke<DiagCheck[]>("run_diagnostics"));
+      const [results, decoded] = await Promise.all([invoke<DiagCheck[]>("run_diagnostics"), decodeH264()]);
+      setChecks(results.map(row => row.id !== "codecs" ? row : decoded
+        ? { ...row, level: "ok", detail: "Lecture de l’échantillon MP4 H.264 réussie.", fix: null }
+        : { ...row, level: "warn", detail: "Lecture H.264 non confirmée. " + row.detail }));
     } catch (e: any) {
       setError(String(e));
     }

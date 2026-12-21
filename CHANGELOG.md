@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 0.6.0 — Vidéos hors ligne et modèles personnalisables
+
+- Dans **Agenda → + → YouTube**, installez et mettez à jour la copie privée de yt-dlp depuis GitHub. Le téléchargement vérifie la taille et l’empreinte SHA-256. La commande du système reste inchangée.
+- Recherchez une vidéo ou collez son lien. Téléchargez les contenus autorisés avant la projection, puis gardez une copie ou effacez le fichier temporaire au retrait de l’agenda. Les liens web non intégrables sont signalés avant projection.
+- Les sept thèmes fournis sont modifiables et réinitialisables sans doublon.
+- Les catégories de l’École du sabbat suivent le classement par trimestre. « Boky Mivelatra » rejoint « Lesona Zatovo ». Mofon’aina propose uniquement les trimestres.
+- Le diagnostic teste la lecture d’un extrait H.264 directement dans le lecteur.
+
 ## 0.5.0 — Préparation et projection
 
 - La bibliothèque propose un accueil hors ligne, la recherche de rubriques et un guide de première projection. Le menu Thèmes montre les fonds et les polices avant application. Sur téléphone, seules les commandes autorisées sont affichées.

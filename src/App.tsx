@@ -1,3 +1,4 @@
+import { onlineBackup } from "./lib/onlineVideo";
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Toolbar } from './components/Toolbar';
@@ -218,7 +219,7 @@ function Controller() {
     if (previous && previous !== '[]') {
       try {
         const items = JSON.parse(previous);
-        if (Array.isArray(items)) historyOfServices({time: Date.now(), items})
+        if (Array.isArray(items)) historyOfServices({time: Date.now(), items: items.map(onlineBackup)})
           .catch(() => setSaveError('Historique des agendas indisponible.'));
       } catch { /* ancien agenda illisible */ }
     }
@@ -1376,6 +1377,7 @@ function Controller() {
           setPlaylist={setPlaylist}
           onSelectSong={(song: any, category: string) => {
             setActiveSong(song);
+            if (!song) { setActiveVerseIdx(0); return; }
             let startIdx = song === projectedSong ? Math.max(0,projectedVerseIdx) : 0;
             if (song.startVerse && song !== projectedSong) {
               const verses = getSlides(song, slideSplit);

@@ -3,7 +3,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileText, ChevronLeft, ChevronRight } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { cleanUrl } from "../lib/media";
+import { youtubeId, webUrl } from "../lib/onlineVideo";
+import { cleanUrl, mediaOrigin } from "../lib/media";
 import { PdfViewer, type PdfViewerHandle } from "./lazy";
 import { BackgroundVideo } from "./BackgroundVideo";
 import { ProjectedVideo } from "./ProjectedVideo";
@@ -734,21 +735,13 @@ export function LiveView() {
                 <audio key={mediaOverlay.url} src={cleanUrl(mediaOverlay.url)} autoPlay controls className="opacity-90 hover:opacity-100 transition w-72 max-w-full" />
               </div>
             )}
-            {mediaOverlay.type === 'youtube' && (
-              <iframe
-                width="100%" height="100%"
-                /* `playsinline` évite le passage en plein écran natif sur
-                   certaines plateformes, `rel=0` supprime les vidéos suggérées
-                   d'autres chaînes à la fin — on ne veut pas de recommandations
-                   YouTube devant l'assemblée. */
-                src={`https://www.youtube.com/embed/${mediaOverlay.url}?autoplay=1&mute=0&playsinline=1&rel=0&modestbranding=1`}
-                title="YouTube Video" frameBorder="0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-              ></iframe>
+            {(mediaOverlay.type === 'youtube' || mediaOverlay.type === 'link') && youtubeId(mediaOverlay.url) && (
+              <iframe width="100%" height="100%" className="border-0"
+                src={mediaOrigin() + "/player/" + youtubeId(mediaOverlay.url)}
+                title="YouTube" allow="autoplay; encrypted-media; fullscreen" allowFullScreen />
             )}
-            {mediaOverlay.type === 'link' && (
-              mediaOverlay.embeddable === false ? (
+            {(mediaOverlay.type === 'link' || mediaOverlay.type === 'youtube') && !youtubeId(mediaOverlay.url) && (
+              mediaOverlay.type === 'youtube' || mediaOverlay.embeddable === false || !webUrl(mediaOverlay.url) ? (
                 /* Le site refuse d'être affiché dans un cadre (vérifié à
                    l'ajout). Plutôt qu'une page blanche devant l'assemblée, on
                    affiche l'adresse en grand : elle reste utile, on peut la
@@ -762,7 +755,7 @@ export function LiveView() {
                   </span>
                 </div>
               ) : (
-                <iframe src={mediaOverlay.url} className="w-full h-full border-none bg-white" title="Web Link" />
+                <iframe src={webUrl(mediaOverlay.url)!} sandbox="allow-scripts allow-forms allow-same-origin" className="w-full h-full border-none bg-white" title="Web Link" />
               )
             )}
             {mediaOverlay.type === 'document' && (

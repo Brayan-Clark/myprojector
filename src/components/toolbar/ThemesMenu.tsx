@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Palette, Save, Trash2 } from "lucide-react";
 import { fontStack } from "../../lib/fonts";
 import { cleanUrl } from "../../lib/media";
@@ -44,6 +44,7 @@ export function ThemesMenu({
   onApply: (value: ThemeValue) => void;
   scopeLabel?: string;
 }) {
+  const input = useRef<HTMLInputElement>(null);
   const [themes, setThemes] = useState<Theme[]>([]);
   const [name, setName] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -64,8 +65,13 @@ export function ThemesMenu({
     saveThemes(next);
   };
 
+  const presetFor = (label: string) =>
+    presets.find(
+      ([title]) => title.toLowerCase() === label.trim().toLowerCase(),
+    );
+  const personal = themes.filter((t) => !presetFor(t.name));
   const handleSave = () => {
-    const label = name.trim();
+    const label = presetFor(name)?.[0] ?? name.trim();
     if (!label) return;
     // Même nom = on remplace, plutôt que d'accumuler des doublons qu'on ne
     // saurait plus distinguer dans la liste.
@@ -106,6 +112,7 @@ export function ThemesMenu({
 
       <div className="flex items-center gap-1.5">
         <input
+          ref={input}
           value={name}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => {
@@ -121,64 +128,121 @@ export function ThemesMenu({
           title="Enregistrer l'apparence actuelle sous ce nom"
           className="flex h-[26px] shrink-0 items-center gap-1 rounded bg-[#5865f2] px-2.5 text-[11px] font-bold text-white transition hover:bg-[#4752c4] disabled:opacity-40"
         >
-          <Save size={12} /> Enregistrer
+          <Save size={12} />{" "}
+          {presetFor(name) ||
+          themes.some((t) => t.name.toLowerCase() === name.trim().toLowerCase())
+            ? "Mettre à jour"
+            : "Enregistrer"}
         </button>
       </div>
 
+      <p className="text-[11px] text-gray-300">
+        Appliquez un modèle, ajustez la barre d’apparence puis choisissez «
+        Modifier » et « Mettre à jour » pour mémoriser vos réglages.
+      </p>
       <div className="grid grid-cols-2 gap-2">
-        {presets.map(([name, fontFamily, color, file, veilColor]) => {
-          const bgImage = "/backgrounds/" + file;
-          const bgFilters = {
-            ...current.bgFilters,
-            brightness: 70,
-            veil: 49,
-            blur: 0,
-            veilColor,
+        {presets.map(([title, font, tint, file, veilColor]) => {
+          const saved = themes.find(
+            (t) => t.name.toLowerCase() === title.toLowerCase(),
+          );
+          const value: ThemeValue = saved?.value ?? {
+            textSettings: {
+              ...current.textSettings,
+              color: tint,
+              fontFamily: font,
+              align: title === "Toriteny" ? "left" : "center",
+              isBold: true,
+            },
+            bgImage: "/backgrounds/" + file,
+            bgFilters: {
+              ...current.bgFilters,
+              brightness: 70,
+              veil: 49,
+              blur: 0,
+              veilColor,
+            },
+            transition: {
+              type: title === "Toriteny" ? "none" : "fade",
+              duration: 240,
+            },
           };
+          const background = saved ? cleanUrl(value.bgImage) : value.bgImage;
           return (
-            <button
-              key={name}
-              type="button"
-              className="mp-theme"
-              title={name + " · " + fontFamily}
-              onClick={() =>
-                onApply({
-                  textSettings: {
-                    ...current.textSettings,
-                    color,
-                    fontFamily,
-                    align: name === "Toriteny" ? "left" : "center",
-                    isBold: true,
-                  },
-                  bgImage,
-                  bgFilters,
-                  transition: {
-                    type: name === "Toriteny" ? "none" : "fade",
-                    duration: 240,
-                  },
-                })
-              }
-            >
-              <img src={bgImage} alt="" style={bgMediaStyle(bgFilters)} />
-              <span
-                className="absolute inset-0"
-                style={veilStyle(bgFilters) ?? undefined}
-              />
-              <strong style={{ fontFamily: fontStack(fontFamily), color }}>
-                {name}
-              </strong>
-            </button>
+            <div key={title} className="min-w-0">
+              <button
+                type="button"
+                className="mp-theme w-full"
+                title={"Appliquer " + title}
+                onClick={() => onApply(value)}
+              >
+                {background && (
+                  <img
+                    src={background}
+                    alt=""
+                    style={bgMediaStyle(value.bgFilters)}
+                  />
+                )}
+                <span
+                  className="absolute inset-0"
+                  style={veilStyle(value.bgFilters) ?? undefined}
+                />
+                <strong
+                  style={{
+                    fontFamily: fontStack(
+                      value.textSettings?.fontFamily || font,
+                    ),
+                    color: value.textSettings?.color || tint,
+                  }}
+                >
+                  {title}
+                </strong>
+              </button>
+              <div className="flex justify-between text-[11px] text-indigo-200">
+                <button
+                  type="button"
+                  className="py-1 hover:underline"
+                  onClick={() => {
+                    setName(title);
+                    input.current?.focus();
+                  }}
+                >
+                  Modifier
+                </button>
+                {saved &&
+                  (confirmId === saved.id ? (
+                    <button
+                      type="button"
+                      className="text-amber-300"
+                      onClick={() => {
+                        persist(themes.filter((t) => t.id !== saved.id));
+                        setConfirmId(null);
+                        setName("");
+                      }}
+                    >
+                      Confirmer ?
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="hover:underline"
+                      onClick={() => setConfirmId(saved.id)}
+                    >
+                      Réinitialiser
+                    </button>
+                  ))}
+              </div>
+            </div>
           );
         })}
       </div>
       <h3 className="text-xs font-semibold text-indigo-200">Mes thèmes</h3>
-      {themes.length === 0 ? (
+      {personal.length === 0 ? (
         <p className="text-[11px] leading-relaxed text-gray-500">
           Donnez un nom à vos réglages actuels pour les retrouver ici.
         </p>
       ) : (
         <div className="space-y-1">
-          {themes.map((t) => (
+          {personal.map((t) => (
             <div
               key={t.id}
               className="group flex items-center gap-2 rounded border border-[#36393f] bg-[#1e1f22] p-1.5 transition hover:border-[#5865f2]"

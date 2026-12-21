@@ -127,13 +127,8 @@ describe("pickQuarterly", () => {
   const end = fmt(new Date(Date.now() + 7 * 86400000));
   const past = { startDate: "01/01/2020", endDate: "31/03/2020" };
 
-  /**
-   * ⚠ La régression vérifiée contre l'API : en malgache, « Lesona Lehibe »
-   * publie la leçon principale ET son livre compagnon « Boky Mivelatra »
-   * (suffixe `-cc`) sur la même semaine. Prendre le premier de la liste
-   * donnait le compagnon.
-   */
-  it("préfère la leçon principale au livre compagnon", () => {
+  // L’index v3 présente parfois la classe Zatovo avant la classe adulte.
+  it("préfère la leçon adulte à la leçon Zatovo pour la préparation automatique", () => {
     const chosen = pickQuarterly([
       { index: "mg/ss/2026-04-cc", startDate: start, endDate: end },
       { index: "mg/ss/2026-04", startDate: start, endDate: end },

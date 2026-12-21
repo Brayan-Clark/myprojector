@@ -15,6 +15,8 @@ mod voice;
 mod hotspot;
 mod portable;
 mod remote;
+mod youtube;
+mod video_tool;
 
 fn get_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let path = app.path().app_data_dir().map_err(|e| e.to_string())?;
@@ -1008,6 +1010,10 @@ async fn check_embeddable(url: String) -> Result<EmbedCheck, String> {
         }
     };
 
+    if !response.status().is_success() || response.url().scheme() != "https" {
+        return Ok(EmbedCheck { embeddable: false, reachable: true,
+            reason: format!("Réponse HTTP {} ou redirection non sécurisée.", response.status().as_u16()) });
+    }
     let headers = response.headers();
     let xfo = headers
         .get("x-frame-options")
@@ -1028,17 +1034,16 @@ async fn check_embeddable(url: String) -> Result<EmbedCheck, String> {
     // `frame-ancestors` fait autorité sur X-Frame-Options quand les deux sont
     // présents. On n'accepte que 'self' absent ET une liste permissive.
     let blocked_by_csp = match frame_ancestors {
-        Some(d) => !(d.contains('*') || d.contains("https:")),
+        Some(d) => !d.split_whitespace().any(|src| matches!(src, "*" | "http://tauri.localhost" | "tauri://localhost")),
         None => false,
     };
-    let blocked_by_xfo = xfo.contains("deny") || xfo.contains("sameorigin");
+    let blocked_by_xfo = frame_ancestors.is_none() && (xfo.contains("deny") || xfo.contains("sameorigin"));
 
     if blocked_by_csp || blocked_by_xfo {
         return Ok(EmbedCheck {
             embeddable: false,
             reachable: true,
-            reason: "Ce site interdit d'être affiché dans une autre application. \
-                     Il apparaîtra vide en projection."
+            reason: "Ce site limite l’affichage intégré."
                 .into(),
         });
     }
@@ -2156,23 +2161,21 @@ fn check(id: &str, label: &str, level: &str, detail: String, fix: Option<String>
 /// muettes/figées sur une machine fraîchement installée.
 #[cfg(target_os = "linux")]
 fn check_gstreamer() -> Check {
-    let inspect = Command::new("gst-inspect-1.0").arg("avdec_h264").output();
-    match inspect {
-        Ok(out) if out.status.success() => check(
-            "codecs", "Décodeurs vidéo (H.264)", "ok",
-            "Le décodeur avdec_h264 est disponible.".into(), None,
-        ),
-        Ok(_) => check(
-            "codecs", "Décodeurs vidéo (H.264)", "error",
-            "avdec_h264 est introuvable : les vidéos MP4 ne se liront pas.".into(),
-            Some("sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad".into()),
-        ),
-        Err(_) => check(
-            "codecs", "Décodeurs vidéo (H.264)", "warn",
-            "gst-inspect-1.0 est absent : impossible de vérifier les codecs.".into(),
-            Some("sudo apt install gstreamer1.0-tools gstreamer1.0-libav".into()),
-        ),
+    for decoder in ["avdec_h264", "vah264dec", "vaapih264dec", "openh264dec", "nvh264dec", "v4l2h264dec"] {
+        match Command::new("gst-inspect-1.0").arg(decoder).output() {
+            Ok(out) if out.status.success() => return check("codecs", "Décodeurs vidéo (H.264)", "ok",
+                format!("Décodeur disponible dans GStreamer ({decoder})."), None),
+            Err(_) => return check("codecs", "Décodeurs vidéo (H.264)", "warn",
+                "Inspection GStreamer indisponible.".into(), Some("sudo apt install gstreamer1.0-tools".into())),
+            _ => {}
+        }
     }
+    if std::env::var_os("APPDIR").is_some() {
+        return check("codecs", "Décodeurs vidéo (H.264)", "warn",
+            "Aucun décodeur détecté dans l’AppImage. Essayez la version native avec les codecs système.".into(), None);
+    }
+    check("codecs", "Décodeurs vidéo (H.264)", "warn", "Aucun décodeur détecté par GStreamer.".into(),
+        Some("sudo apt install gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad".into()))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -3548,7 +3551,7 @@ pub fn run() {
                         .untuple_one();
                     
                     // Les réglages, sauvegardes et voix restent hors du serveur média.
-                    let fs_route = host_ok
+                    let fs_route = host_ok.clone()
                         .and(warp::path("fs"))
                         .and(
                             warp::path("media").and(warp::fs::dir(_app_data_path.join("media")))
@@ -3557,7 +3560,7 @@ pub fn run() {
                         );
 
                     // Relais des pistes distantes, par tranches (voir `relay_audio`).
-                    let audio_route = host_ok
+                    let audio_route = host_ok.clone()
                         .and(warp::path("audio"))
                         .and(warp::path::end())
                         .and(warp::get())
@@ -3565,7 +3568,9 @@ pub fn run() {
                         .and(warp::header::optional::<String>("range"))
                         .and_then(relay_audio);
 
-                    let routes = fs_route.or(audio_route).with(cors);
+                    let player = host_ok.clone().and(warp::get()).and(warp::path!("player" / String))
+                        .map(|id| warp::reply::html(youtube::player(id)));
+                    let routes = fs_route.or(audio_route).or(player).with(cors);
 
                     // Le port a été réservé AVANT le démarrage de l'application
                     // (voir `reserve_media_port`), donc ce bind ne peut plus
@@ -3742,6 +3747,12 @@ pub fn run() {
             list_backgrounds,
             import_background,
             delete_background,
+            video_tool::video_tool_status,
+            video_tool::install_video_tool,
+            youtube::search_youtube,
+            youtube::cancel_youtube,
+            youtube::download_youtube,
+            youtube::agenda_video,
             import_media,
             delete_media,
             optimize_all_media,

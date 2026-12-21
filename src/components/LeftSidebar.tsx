@@ -1,3 +1,5 @@
+import { VideoPicker } from "./VideoPicker";
+import { onlineBackup, temporaryVideo, unusedDownloads, webUrl, youtubeId } from "../lib/onlineVideo";
 import { useState, useEffect, useRef, useMemo, lazy, Suspense, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { Language } from "./ServiceDesk";
 import { ClipboardCheck, Save, FolderOpen, X, BookOpen, Music, Search as SearchIcon, List, Download, Plus, Trash2, ChevronUp, ChevronDown, FileText, Image as ImageIcon, Video, Type, Library as LibraryIcon, Heart, Headphones, Youtube, Globe, FileCode, Quote, Sparkles } from 'lucide-react';
@@ -81,6 +83,7 @@ export function LeftSidebar({ themeFor, lite, setLite, slideSplit, obs, songs, p
     onConfirm: () => void;
     title?: string;
     confirmLabel?: string;
+    keep?: () => void;
   } | null>(null);
   // Idem pour la saisie : window.prompt() ne fonctionne pas non plus sous
   // WebKitGTK — il renvoyait toujours null, donc l'ajout d'un lien YouTube ou
@@ -370,12 +373,14 @@ export function LeftSidebar({ themeFor, lite, setLite, slideSplit, obs, songs, p
             filters: [{ name: 'Culte MyProjector', extensions: ['json'] }],
           });
           if (!filePath) return;
-          const document = buildService(playlist, { title: value });
+          // Le JSON ne peut pas emporter une copie temporaire. Le format
+          // portable conserve le fichier, le JSON retient son lien d’origine.
+          const document = buildService(playlist.map(onlineBackup), { title: value });
           await invoke('save_playlist_file', {
             path: filePath,
             content: serializeService(document),
           });
-          setAgendaNotice({ kind: 'ok', text: `« ${document.title} » enregistré.` });
+          setAgendaNotice({ kind: 'ok', text: `« ${document.title} » enregistré.` + (playlist.some(temporaryVideo) ? " Les vidéos temporaires sont des liens en JSON. Exportez un culte portable pour les garder hors ligne." : "") });
         } catch (e) {
           // Un échec d'écriture (disque plein, clé USB retirée) doit se VOIR.
           setAgendaNotice({ kind: 'error', text: `Enregistrement impossible : ${e}` });
@@ -740,46 +745,42 @@ Texte en **gras**, en *italique*, et une liste :
     } catch(e) { console.error('addAudioItem error:', e); alert('Erreur: ' + e); }
   };
 
-  /**
-   * Extrait l'identifiant d'une vidéo YouTube.
-   * Couvre les formes réellement rencontrées : watch?v=, youtu.be/, /embed/,
-   * /live/ et /shorts/. Renvoie null si rien n'est reconnaissable — mieux vaut
-   * le dire que d'enregistrer une URL entière qui ne s'affichera jamais.
-   */
-  const extractYoutubeId = (input: string): string | null => {
-    const url = input.trim();
-    if (/^[A-Za-z0-9_-]{11}$/.test(url)) return url; // déjà un identifiant
-    const patterns = [
-      /[?&]v=([A-Za-z0-9_-]{11})/,
-      /youtu\.be\/([A-Za-z0-9_-]{11})/,
-      /\/embed\/([A-Za-z0-9_-]{11})/,
-      /\/live\/([A-Za-z0-9_-]{11})/,
-      /\/shorts\/([A-Za-z0-9_-]{11})/,
-    ];
-    for (const re of patterns) {
-      const m = url.match(re);
-      if (m) return m[1];
+  const [videoIndex, setVideoIndex] = useState<number | null>(null);
+  const [videoPicker, setVideoPicker] = useState<string | null>(null);
+
+  const keepVideo = async (path: string) => {
+    try {
+      const saved = await invoke<boolean>("agenda_video", { path, keep: true });
+      if (saved) setAgendaNotice({ kind: "ok", text: "Copie enregistrée. Elle sera conservée après le retrait." });
+      return saved;
+    } catch (e) {
+      setAgendaNotice({ kind: "error", text: String(e) });
+      return false;
     }
-    return null;
   };
 
-  const addYoutubeItem = () => {
-    setPromptValue('');
-    setPromptError(null);
-    setPromptDialog({
-      title: 'Ajouter une vidéo YouTube',
-      placeholder: 'https://www.youtube.com/watch?v=…',
-      hint: "Collez l'adresse de la vidéo. Les formats youtu.be, /live/ et /shorts/ sont reconnus.",
-      onSubmit: (value) => {
-        const videoId = extractYoutubeId(value);
-        if (!videoId) {
-          setPromptError("Adresse YouTube non reconnue : impossible d'y trouver un identifiant de vidéo.");
-          return;
-        }
-        const newItem = { id: newItemId(), title: 'Vidéo YouTube', number: '📺', lyrics: videoId, type: 'youtube' };
-        setPlaylist([...playlist, newItem]);
-        setPromptDialog(null);
-      },
+  const confirmRemoval = (index?: number) => {
+    const all = index === undefined;
+    const next = all ? [] : playlist.filter((_: unknown, i: number) => i !== index);
+    const paths = unusedDownloads(all ? playlist : [playlist[index]], next);
+    const remove = async (keep: boolean) => {
+      setConfirmDialog(null);
+      if (keep) for (const path of paths) if (!await keepVideo(path)) return;
+      if (activeSong && paths.includes(activeSong.lyrics)) onSelectSong(null, "");
+      setPlaylist(next);
+      const results = await Promise.allSettled(paths.map(path => invoke("agenda_video", {path, keep: false})));
+      if (results.some(r => r.status === "rejected")) {
+        setAgendaNotice({ kind: "error", text: "Vidéo encore sur le disque. Fermez la lecture et vérifiez le stockage." });
+      } else if (all && !keep) setAgendaNotice(null);
+    };
+    setConfirmDialog({
+      title: all ? "Vider l’agenda ?" : "Retirer cet élément ?",
+      message: (all ? playlist.length + " élément(s) seront retirés." : playlist[index].title) +
+        (paths.length ? "\n" + paths.length + " vidéo(s) temporaire(s) seront effacées du disque. Les sauvegardes JSON conservent le lien. Les copies enregistrées sont conservées."
+          : "\nLes fichiers de la bibliothèque seront conservés."),
+      confirmLabel: paths.length ? "Effacer" : all ? "Vider" : "Retirer",
+      onConfirm: () => remove(false),
+      keep: paths.length ? () => remove(true) : undefined,
     });
   };
 
@@ -797,11 +798,13 @@ Texte en **gras**, en *italique*, et une liste :
       placeholder: 'https://exemple.org',
       hint: "L'adresse est vérifiée à l'ajout : beaucoup de sites refusent d'être affichés dans une autre application.",
       onSubmit: async (value) => {
-        let url = value.trim();
-        if (!url) return;
-        // Sans schéma, l'iframe interprète l'adresse comme un chemin local et
-        // n'affiche rien.
-        if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+        const id = youtubeId(value);
+        if (id) { setPromptDialog(null); setVideoPicker(id); return; }
+        const url = webUrl(value);
+        if (!url) {
+          setPromptError("Utilisez une adresse HTTPS valide. Les liens HTTP ne sont pas autorisés en projection.");
+          return;
+        }
 
         // On interroge le site MAINTENANT. Découvrir en plein culte qu'un lien
         // s'affiche en blanc est le pire moment possible : mesuré, Google,
@@ -813,8 +816,8 @@ Texte en **gras**, en *italique*, et une liste :
           const check: any = await invoke('check_embeddable', { url });
           embeddable = !!check.embeddable;
           reason = check.reason || '';
-          if (!check.reachable) {
-            setPromptError(`${reason} Ajouter quand même ?`);
+          if (!check.reachable || !embeddable) {
+            setPromptError(`${reason} Seule l’adresse sera projetée. Ajouter quand même ?`);
             // Deuxième appui = l'opérateur insiste, on ajoute.
             if (!promptForced.current) { promptForced.current = true; return; }
           }
@@ -828,7 +831,7 @@ Texte en **gras**, en *italique*, et une liste :
           id: newItemId(), title: url, number: '🌐', lyrics: url,
           type: 'link', embeddable, embedReason: reason,
         };
-        setPlaylist([...playlist, newItem]);
+        setPlaylist((rows: any[]) => [...rows, newItem]);
         setPromptDialog(null);
       },
     });
@@ -845,16 +848,7 @@ Texte en **gras**, en *italique*, et une liste :
   const removeAgendaItem = async (e: any, index: number) => {
     e.stopPropagation();
     e.nativeEvent.stopImmediatePropagation(); // Extra safety
-    const item = playlist[index];
-    
-    // Les sauvegardes et les autres cultes peuvent encore utiliser ce fichier.
-    setConfirmDialog({
-      message: `Retirer « ${item.title} » de l’agenda ? Les médias restent disponibles dans la bibliothèque.`,
-      onConfirm: () => {
-        setConfirmDialog(null);
-        setPlaylist((current:any[]) => current.filter(row => row !== item));
-      }
-    });
+    confirmRemoval(index);
   };
 
   return (
@@ -872,6 +866,18 @@ Texte en **gras**, en *italique*, et une liste :
         />
       )}
 
+      {videoPicker !== null && <VideoPicker initial={videoPicker} replace={videoIndex !== null}
+        close={() => { setVideoIndex(null); setVideoPicker(null); }}
+        add={item => {
+          const existing = videoIndex === null ? null : playlist[videoIndex];
+          if (!existing || existing.lyrics !== videoPicker) {
+            setPlaylist((rows: any[]) => [...rows, item]);
+            return;
+          }
+          const updated = { ...existing, ...item, id: existing.id, title: existing.title };
+          setPlaylist((rows: any[]) => rows.map(row => row === existing ? updated : row));
+          if (activeSong?.id === existing.id) onSelectSong(updated, "hymnes");
+        }} />}
       {promptDialog && (
         <div
           className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
@@ -888,7 +894,7 @@ Texte en **gras**, en *italique*, et une liste :
               type="text"
               value={promptValue}
               placeholder={promptDialog.placeholder}
-              onChange={(e) => { setPromptValue(e.target.value); setPromptError(null); }}
+              onChange={(e) => { promptForced.current = false; setPromptValue(e.target.value); setPromptError(null); }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') promptDialog.onSubmit(promptValue);
                 if (e.key === 'Escape') setPromptDialog(null);
@@ -933,7 +939,8 @@ Texte en **gras**, en *italique*, et une liste :
                 <p className="text-gray-300 text-xs whitespace-pre-line leading-relaxed">{confirmDialog.message}</p>
               </div>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
+              {confirmDialog.keep && <button className="rounded bg-indigo-600 px-3 py-2 text-xs text-white" onClick={confirmDialog.keep}>Garder une copie et retirer</button>}
               <button
                 className="px-4 py-2 text-xs font-bold text-gray-300 hover:text-white bg-[#36393f] hover:bg-[#3f4147] rounded transition"
                 onClick={() => setConfirmDialog(null)}
@@ -969,7 +976,7 @@ Texte en **gras**, en *italique*, et une liste :
                   <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addMediaItem('image'); setShowAddMenu(false); }}><ImageIcon size={12} /> Image</button>
                   <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addMediaItem('video'); setShowAddMenu(false); }}><Video size={12} /> Vidéo</button>
                   <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addAudioItem(); setShowAddMenu(false); }}><Headphones size={12} /> Audio</button>
-                  <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addYoutubeItem(); setShowAddMenu(false); }}><Youtube size={12} /> YouTube</button>
+                  <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { setVideoPicker(""); setShowAddMenu(false); }}><Youtube size={12} /> YouTube</button>
                   <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addLinkItem(); setShowAddMenu(false); }}><Globe size={12} /> Lien Web</button>
                   <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addFileItem(); setShowAddMenu(false); }}><FileText size={12} /> Fichier</button>
 
@@ -1014,12 +1021,7 @@ Texte en **gras**, en *italique*, et une liste :
                className="p-1 hover:bg-red-500/20 rounded text-gray-400 hover:text-red-400 transition"
                onClick={() => {
                  if (playlist.length === 0) return;
-                 setConfirmDialog({
-                   title: 'Vider l\'agenda ?',
-                   confirmLabel: 'Vider',
-                   message: `${playlist.length} élément(s) seront retirés.\n\nEnregistre le culte d'abord si tu veux le retrouver.`,
-                   onConfirm: () => { setConfirmDialog(null); setPlaylist([]); setAgendaNotice(null); },
-                 });
+                 confirmRemoval();
                }}
              >
                <X size={14} />
@@ -1085,6 +1087,10 @@ Texte en **gras**, en *italique*, et une liste :
             <span className="text-gray-400 w-8 shrink-0">{item.number}</span>
             <span className="text-gray-200 truncate flex-1">{item.title}</span>
             <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+              {temporaryVideo(item) && <button className="p-1 text-emerald-300" title="Garder une copie"
+                onClick={e => { e.stopPropagation(); void keepVideo(item.lyrics); }}><Save size={13}/></button>}
+              {item.type === "youtube" && <button className="p-1 text-indigo-300" title="Télécharger dans l’agenda"
+                onClick={e => { e.stopPropagation(); setVideoIndex(idx); setVideoPicker(item.lyrics); }}><Download size={13}/></button>}
               {item.playback && (
                 <button
                   className="p-1 hover:bg-emerald-500/20 rounded text-gray-400 hover:text-emerald-400"

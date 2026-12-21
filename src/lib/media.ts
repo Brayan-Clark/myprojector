@@ -27,7 +27,7 @@ function mediaServer(): string {
   return `${mediaOrigin()}/fs/`;
 }
 
-function mediaOrigin(): string {
+export function mediaOrigin(): string {
   const port = localStorage.getItem("mediaPort") || "11223";
   return `http://127.0.0.1:${port}`;
 }

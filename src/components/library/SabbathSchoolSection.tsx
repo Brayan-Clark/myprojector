@@ -38,15 +38,23 @@ export function SabbathSchoolSection({ search, onAddToPlaylist }: {
     return () => { alive = false; };
   }, []);
 
+  const indexRequest = useRef(0);
   const loadIndex = () => {
+    const request = ++indexRequest.current;
     setIndex(null);
     setIndexError(null);
     setCategory("all");
     setQuarterly(null);
     setLesson(null);
     fetchIndex(lang)
-      .then(({ data, stale }) => { setIndex(data); setIndexStale(stale); })
-      .catch((e) => setIndexError(String(e.message || e)));
+      .then(({ data, stale }) => {
+        if (request !== indexRequest.current) return;
+        setIndex(data);
+        setIndexStale(stale);
+      })
+      .catch((e) => {
+        if (request === indexRequest.current) setIndexError(String(e.message || e));
+      });
   };
   useEffect(loadIndex, [lang]);
 

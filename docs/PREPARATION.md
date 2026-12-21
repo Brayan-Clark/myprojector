@@ -1,4 +1,4 @@
-# Préparer et projeter un culte avec MyProjector 0.5.0
+# Préparer et projeter un culte avec MyProjector
 
 Ouvrir **Agenda → Préparer le culte** avec l’icône de presse-papiers cochée. Le raccourci **Ctrl+K** (⌘K sous macOS) ouvre directement la recherche.
 
@@ -17,9 +17,23 @@ Pour une première utilisation, ouvrir **Guide et raccourcis**. Les trois étape
 3. Dans **Vérifier**, choisir **Voir les alertes** pour isoler les problèmes, puis **Revérifier** après correction. Cliquer sur une ligne pour ouvrir l’élément. Les vérifications portent sur les écrans détectés, les médias locaux, les contenus en ligne, les références de début et de fin et la longueur des diapos. L’alerte de longueur est une estimation. Tester les codecs et la lisibilité sur le projecteur avant la séance.
 4. Utiliser **Exporter le culte portable** pour enregistrer un fichier `.myprojector`. Le sélecteur **Ouvrir un culte enregistré** reconnaît aussi ce format. Les fichiers JSON existants restent compatibles.
 
-Le paquet contient les textes, les médias locaux de l’agenda, les vidéos extraites des présentations, les pistes associées déjà téléchargées et l’apparence initiale de chaque élément. Les réglages particuliers du poste de destination peuvent prendre le dessus. Les variantes de style par diapo, les voix et les versions parallèles de la Bible ne sont pas incluses. YouTube, les liens et les ressources web dans le Markdown restent dépendants du réseau.
+Le paquet contient les textes, les médias locaux de l’agenda, les vidéos extraites des présentations, les pistes associées déjà téléchargées et l’apparence initiale de chaque élément. Les réglages particuliers du poste de destination peuvent prendre le dessus. Les variantes de style par diapo, les voix et les versions parallèles de la Bible ne sont pas incluses. Les vidéos YouTube ajoutées en ligne, les liens et les ressources web dans le Markdown restent dépendants du réseau.
 
 La taille cumulée des médias est limitée à 8 Gio et 2 000 fichiers. L’import crée un dossier distinct sous `media` à chaque ouverture. Les médias restent sur le disque après retrait d’un élément de l’agenda. Leur suppression définitive est accessible dans la gestion du stockage.
+
+## Vidéos de l’agenda
+
+Dans **Agenda → + → YouTube**, collez un lien ou cherchez par titre. Choisissez **Ajouter en ligne** pour diffuser depuis Internet ou **Télécharger hors ligne** pour une vidéo dont le téléchargement est autorisé. La flèche de téléchargement d’une vidéo en ligne remplace cette entrée dans l’agenda. Pour vérifier le son et l’image avant le culte, sélectionnez ensuite la vidéo locale et lancez son aperçu.
+
+Le bouton **Installer** télécharge la version stable officielle de yt-dlp adaptée au poste. L’application compare la taille et l’empreinte SHA-256 avec celles publiées sur GitHub avant activation. Cette copie privée reste indépendante de la commande du système. **Vérifier** recherche une nouvelle version sur demande. Utilisez **Mettre à jour** ou **Réinstaller** si le fichier a été endommagé. La recherche et le téléchargement utilisent uniquement cette copie. Selon le format, prévoyez aussi FFmpeg et un moteur JavaScript (Deno ou Node.js récent). La vidéo doit être disponible en MP4 H.264 avec son AAC, jusqu’à 720p et 500 Mo. Certains contenus refusent la lecture intégrée ou le téléchargement. Pour les sites web, utilisez HTTPS. Une page qui interdit l’intégration est présentée sous forme d’adresse.
+
+**Garder une copie** enregistre le MP4 à l’endroit choisi. Lors du retrait de la dernière occurrence ou du vidage de l’agenda, vous pouvez encore choisir **Garder une copie et retirer**. Annuler la sélection du fichier conserve l’élément. **Effacer** supprime la vidéo temporaire. Les médias importés et les copies personnelles restent sur le disque. Si vous remplacez l’agenda en ouvrant un autre culte, vérifiez les fichiers inutilisés dans la gestion du stockage.
+
+Les sauvegardes JSON et l’historique retiennent le lien YouTube d’origine. Pour transférer la vidéo hors ligne avec le culte, utilisez le format portable.
+
+## Personnaliser un modèle
+
+Dans **Thèmes**, appliquez un modèle puis ajustez le fond, le texte et les transitions dans la barre d’apparence. Rouvrez **Thèmes**, cliquez sur **Modifier** sous le modèle puis **Mettre à jour**. Le modèle garde son nom. **Réinitialiser** puis **Confirmer** rétablit le modèle fourni. Les diapositives déjà préparées conservent leurs réglages.
 
 ## En cas de coupure
 

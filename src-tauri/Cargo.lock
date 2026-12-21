@@ -2462,7 +2462,7 @@ dependencies = [
 
 [[package]]
 name = "myprojector"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
@@ -2482,6 +2482,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-process",
  "tauri-plugin-updater",
+ "tempfile",
  "tokio",
  "tokio-rustls",
  "warp",
@@ -4796,6 +4797,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",

@@ -81,8 +81,9 @@ sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
   gstreamer1.0-libav gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
 ```
 
-`gstreamer1.0-libav` n'est pas optionnel : sans lui, **aucune vidéo H.264 ne se
-lit**. Voir [docs/DEPANNAGE.md](docs/DEPANNAGE.md).
+`gstreamer1.0-libav` fournit un décodeur logiciel H.264. **Bibliothèque → Diagnostic** teste un extrait local directement dans le lecteur. Voir [docs/DEPANNAGE.md](docs/DEPANNAGE.md).
+
+Pour rechercher et télécharger des vidéos, installez la version portable de [yt-dlp](https://github.com/yt-dlp/yt-dlp) dans **Agenda → + → YouTube**. Elle est indépendante du système. Certains téléchargements nécessitent FFmpeg et un moteur JavaScript (Deno ou Node.js récent). La lecture en ligne par lien reste indépendante de ces outils. Voir le [guide de préparation](docs/PREPARATION.md).
 
 ### Développer
 
