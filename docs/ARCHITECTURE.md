@@ -108,11 +108,14 @@ importés sont donc re-transcodés par ffmpeg au-delà de certains seuils
 (80 Mo, 1920×1080, 10 Mbps), **en place**, pour que les références existantes
 restent valides.
 
-Deux précautions : le transcodage tourne avec `nice -n 19`, et il se **met en
-pause tant que la fenêtre de projection est ouverte**. Compresser pendant un
-culte serait exactement le contraire du but recherché.
+Le démarrage ne parcourt plus la bibliothèque. Une file unique traite les
+imports et attend la fin du direct avant de lancer le prochain fichier.
+Le bouton **Optimiser** lance une analyse manuelle des médias existants.
+Elle partage le verrou de conversion avec les imports.
 
-ffmpeg est **optionnel** : sans lui, rien n'est compressé, tout fonctionne.
+FFmpeg reste facultatif. La fermeture arrête la conversion en cours et
+supprime sa sortie temporaire. Sous Linux, le noyau arrête également
+le processus de conversion si son parent disparaît brutalement.
 
 ---
 
@@ -224,10 +227,9 @@ l'opérateur bloqué plus longtemps, pour un gain nul.
 **Les variables déjà définies par l'utilisateur ne sont jamais écrasées**, pour
 pouvoir diagnostiquer depuis le terminal sans recompiler.
 
-**L'optimisation des médias en arrière-plan est réservée aux machines de 4 cœurs
-ou plus.** `nice -n 19` ne suffit pas à deux cœurs : ffprobe puis ffmpeg
-prennent la moitié du processeur, et l'autre moitié doit déjà décoder la vidéo
-et alimenter le pipeline audio.
+Le décodage et l’encodage de FFmpeg utilisent chacun un ou deux fils
+de calcul selon le nombre de cœurs. Les filtres utilisent un seul fil.
+Sur les systèmes Unix équipés de `nice`, la conversion tourne en basse priorité.
 
 ---
 

@@ -1,0 +1,14 @@
+{
+  "kind": "myprojector.service",
+  "version": 1,
+  "title": "Adventools",
+  "savedAt": "2026-12-22T19:09:07.815Z",
+  "items": [
+    {
+      "id": "adventools-1797966547815-0",
+      "title": "Sermon · Finoana",
+      "lyrics": "Ny finoana\nHebreo 11:1\n\n1. Matoky an’Andriamanitra\nSalamo 37:5\n\n2. Mandeha amin’ny finoana\n2 Korintiana 5:7\n\nAntso\nInona no dingana hataoko anio?",
+      "type": "text"
+    }
+  ]
+}

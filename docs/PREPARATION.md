@@ -46,6 +46,18 @@ La fenêtre principale conserve l’agenda et propose une reprise pendant douze 
 - **Ouvrir la sortie OBS** crée une fenêtre indépendante au format 16:9. Dans OBS, ajouter une capture de cette fenêtre et un filtre d’incrustation chromatique vert (`#00ff00`). Les paroles et versets occupent le bas de l’image. L’écran d’accueil, le masquage, le noir et le blanc retirent le texte. La sortie peut servir seule, même sans projecteur.
 - Le sélecteur de langue de la préparation modifie aussi l’accueil et la navigation de la bibliothèque, les trois étapes du guide et les alertes de vérification. Le reste de l’interface conserve les libellés français.
 
+## Préparer un sermon dans Adventools
+
+[Exemple en malagasy à ouvrir dans MyProjector](sermon-finoana.json)
+
+1. Dans **Notes**, ouvrez une note texte ou créez une note **Sermon MyProjector**. Le modèle propose un exemple en malagasy. Remplacez aussi le titre, visible dans l’agenda.
+2. Séparez les écrans par une ligne vide. Commencez chaque ligne personnelle par `//`. Les pièces jointes restent sur le téléphone.
+3. Dans **⋯ → MyProjector**, parcourez les diapositives et retirez celles à garder privées. Seuls le titre et les écrans retenus sont copiés. Cette copie est indépendante de la note et de son verrouillage.
+4. **Ajouter au programme** conserve le sermon dans Adventools avec les annonces. Choisissez **Envoyer ce sermon seul** ou **Transférer au PC** pour tout le programme. Une fois la connexion autorisée, confirmez l’envoi puis cliquez sur **Ajouter à l’agenda** dans la régie.
+5. Sans réseau ou au-delà de 7 500 caractères, choisissez **Partager le fichier avec la régie** dans l’aperçu. Sur le PC, ouvrez le fichier JSON via **Agenda → Ouvrir un culte enregistré**. Vérifiez que le dialogue propose bien un ajout avant de confirmer. Les anciennes versions peuvent proposer de remplacer le programme.
+
+Sélectionnez le sermon dans l’agenda, puis **Projeter**. Les boutons **Précédent** et **Suivant** changent de diapositive dans le même élément. Les flèches et la télécommande restent disponibles.
+
 ## Télécommande
 
 Activer la télécommande depuis la bibliothèque. Scanner le QR de l’adresse correspondant au réseau du téléphone, puis entrer le code de session (deux mots bibliques et trois chiffres) et toucher **Demander l’accès**. Comparer les huit caractères affichés sur le téléphone à ceux de la demande sur le PC avant de choisir un rôle. Le code secret ne figure pas dans le QR.

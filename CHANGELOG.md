@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 0.6.4 — Charge CPU et présentation des sermons
+
+- MyProjector traite les médias importés un par un et arrête sa conversion FFmpeg à la fermeture. Sous Linux, la conversion s’arrête également si MyProjector quitte brutalement.
+- Au démarrage, la bibliothèque n’est plus analysée automatiquement et la recherche des caméras attend leur activation. Le bouton **Optimiser** reste disponible.
+- Depuis Adventools 1.3.16, envoyez un sermon depuis **Notes** ou partagez son fichier JSON. Le sermon occupe une seule ligne et peut être ajouté sans remplacer l’agenda.
+- Les textes disposent de boutons **Projeter**, **Précédent** et **Suivant** avec un indicateur de progression. Consultez le [guide et le modèle en malagasy](https://github.com/Brayan-Clark/myprojector/blob/v0.6.4/docs/PREPARATION.md).
+
 ## 0.6.3 — Connexion des téléphones et transfert du programme
 
 - Dans **Bibliothèque → Télécommande**, choisissez le QR pour Adventools 1.3.15 ou pour le navigateur. Chaque personne saisit le code de session et reçoit son rôle sur le PC.

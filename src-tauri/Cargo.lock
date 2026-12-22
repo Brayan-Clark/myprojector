@@ -2462,13 +2462,14 @@ dependencies = [
 
 [[package]]
 name = "myprojector"
-version = "0.6.3"
+version = "0.6.4"
 dependencies = [
  "flate2",
  "getrandom 0.3.4",
  "hyper",
  "hyper-util",
  "if-addrs",
+ "libc",
  "ort",
  "reqwest",
  "rusqlite",

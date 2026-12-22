@@ -1,6 +1,6 @@
 [package]
 name = "myprojector"
-version = "0.6.3"
+version = "0.6.4"
 description = "MyProjector c'est un logiciel pour projeter des chants et des textes sur un écran"
 authors = ["Bryan Clark"]
 edition = "2021"
@@ -55,6 +55,7 @@ strip = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0.2"
+libc = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.61.3", features = ["Devices_WiFiDirect", "Security_Credentials"] }

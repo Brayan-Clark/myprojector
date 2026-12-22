@@ -154,12 +154,13 @@ try {
     };
     if (!localStorage.currentPlaylist)
       localStorage.currentPlaylist = JSON.stringify([song]);
+    const handlers = [];
     window.__TAURI_INTERNALS__ = {
       metadata: {
         currentWindow: { label: "main" },
         currentWebview: { label: "main" },
       },
-      transformCallback: () => 1,
+      transformCallback: fn => handlers.push(fn),
       unregisterCallback() {},
       invoke: async (cmd, args) => {
         if (cmd.includes("available_monitors"))
@@ -174,8 +175,13 @@ try {
               },
             },
           ];
-        if (cmd.includes("event|listen")) return 1;
-        if (cmd.includes("dialog|open")) return "/fixture/Conference.pptx";
+        if (cmd.includes("event|listen")) {
+          if (args.event === "phone_message") window.receiveProgram = text => handlers[args.handler - 1]({payload:text});
+          return 1;
+        }
+        if (cmd.includes("dialog|open")) return window.sermonFile ? "/fixture/sermon.json" : "/fixture/Conference.pptx";
+        if (cmd === "read_playlist_file") return window.sermonFile;
+        if (cmd.includes("dialog|message") && args.title === "Sermon Adventools") return "Yes";
         if (cmd.includes("dialog|message")) return "Ok";
         switch (cmd) {
           case "set_remote_state": window.remoteState = JSON.parse(args.state); return;
@@ -303,6 +309,28 @@ try {
   await page.getByText(program.title, {exact:true}).last().click();
   await page.getByRole("button", { name: "02 " + program.lyrics.split("\n")[1] }).click();
   await page.waitForFunction(title => window.remoteState?.current === title,program.lyrics.split("\n")[1]);
+  await page.evaluate(() => window.receiveProgram("Sermon · Finoana\nHebreo 11:1\n\nMatoky\n\nAntso"));
+  await button("Ajouter à l’agenda");
+  await page.getByText("Sermon · Finoana", {exact:true}).last().click();
+  const slides = page.getByRole("region",{name:"Navigation du texte"});
+  await button("Projeter", slides);
+  await page.waitForFunction(() => window.remoteState?.current === "Hebreo 11:1" && window.remoteState?.slides === 3);
+  await button("Suivant", slides);
+  await page.waitForFunction(() => window.remoteState?.current === "Matoky" && window.remoteState?.next === "Antso");
+  await button("Précédent", slides);
+  await page.waitForFunction(() => window.remoteState?.current === "Hebreo 11:1");
+  assert.equal((await items()).filter(item => item.title === "Sermon · Finoana").length, 1);
+  console.log("✓ Sermon Adventools · un élément et trois diapositives, aller et retour");
+  const beforeFile = await items();
+  await page.evaluate(() => {
+    window.sermonFile = JSON.stringify({kind:"myprojector.service",version:1,title:"Adventools",
+      items:[{id:"adventools-1",type:"text",title:"Sermon · Fanantenana",lyrics:"Fiandohana\n\nFamaranana"}]});
+  });
+  await page.getByTitle("Ouvrir un culte enregistré").click();
+  await page.getByText("Sermon · Fanantenana",{exact:true}).first().waitFor();
+  await page.waitForFunction(n => JSON.parse(localStorage.currentPlaylist).length === n, beforeFile.length + 1);
+  assert.deepEqual((await items()).slice(0,-1), beforeFile);
+  console.log("✓ Fichier de sermon ajouté sans remplacer le programme");
   const draft = "Jao. 3:16\nFitiavana\n---\nHira\nFiverenana";
   await page.goto(
     origin + "remote-simulator#adventools=" + encodeURIComponent(draft),

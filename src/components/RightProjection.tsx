@@ -105,6 +105,15 @@ export function RightProjection({
 
   // Ce qui arrivera au prochain appui sur la flèche. Vide sur la dernière
   // diapo : la flèche ramène alors à l'écran d'accueil.
+  const textDeck = activeSong?.type === "text" && verses.length > 0;
+  const inProgress = !isBaseScreenProjected && projectedSong?.id === activeSong?.id;
+  const slide = Math.max(0, Math.min(activeVerseIdx, verses.length - 1));
+  const projectText = (index: number) => {
+    if (!textDeck || index < 0 || index >= verses.length) return;
+    setActiveVerseIdx(index);
+    onProject(activeSong, index);
+    focusSlideList();
+  };
   const nextSlideText = activeVerseIdx >= 0 && activeVerseIdx < verses.length - 1
     ? verses[activeVerseIdx + 1]
     : '';
@@ -310,6 +319,30 @@ export function RightProjection({
            <span className="text-white font-bold text-sm truncate">{activeSong ? activeSong.title : "Aperçu"}</span>
         </div>
 
+        {textDeck && (
+          <section aria-label="Navigation du texte" className="shrink-0 border-b border-black/30 bg-[#23253a] p-2 text-xs">
+            <div className="mb-2 flex items-center justify-between text-indigo-100">
+              <span>{inProgress ? "Projection" : "Aperçu"} · Diapo {slide + 1} / {verses.length}</span>
+              <span className="text-gray-400">← →</span>
+            </div>
+            <div className="flex gap-2">
+              <button type="button" disabled={!inProgress || slide === 0}
+                className="flex flex-1 items-center justify-center gap-1 rounded bg-white/10 py-2 text-white disabled:opacity-40"
+                onClick={() => projectText(slide - 1)}>
+                <ChevronLeft size={15}/>Précédent
+              </button>
+              <button type="button" disabled={inProgress && slide === verses.length - 1}
+                className="flex flex-1 items-center justify-center gap-1 rounded bg-indigo-600 py-2 font-semibold text-white disabled:opacity-40"
+                onClick={() => projectText(inProgress ? slide + 1 : slide)}>
+                {inProgress ? "Suivant" : "Projeter"}<ChevronRight size={15}/>
+              </button>
+            </div>
+            <div className="mt-2 h-1 overflow-hidden rounded bg-white/10">
+              <div className="h-full bg-indigo-400" style={{width: ((slide + 1) / verses.length * 100) + "%"}}/>
+            </div>
+          </section>
+        )}
+
         {/* `tabIndex` : rend la liste focusable pour que `focusSlideList()`
             puisse lui donner le clavier en sortant du champ de recherche.
             L'anneau de focus confirme à l'opérateur que les flèches naviguent. */}
@@ -334,8 +367,8 @@ export function RightProjection({
                 <div className="text-xs opacity-70 text-center bg-black/20 p-2 rounded max-w-full truncate">{activeSong.title}</div>
              </div>
           ) : verses.map((verse: string, idx: number) => {
-              const isRefrain = verse.toLowerCase().includes('refrain') || idx === 1;
-              const label = isRefrain ? 'R' : `S${idx + 1}`;
+              const isRefrain = !textDeck && (verse.toLowerCase().includes('refrain') || idx === 1);
+              const label = textDeck ? String(idx + 1) : isRefrain ? 'R' : `S${idx + 1}`;
               
               const isPreviewed = idx === activeVerseIdx;
               const isProjected = !isBaseScreenProjected && projectedSong?.id === activeSong?.id && idx === projectedVerseIdx;
@@ -347,7 +380,7 @@ export function RightProjection({
                   <div className={`w-8 flex flex-col items-center justify-center text-[10px] font-bold border-r border-[#2f3136] ${isProjected ? 'bg-red-600 text-white' : 'bg-[#202225]'}`}>
                     {isProjected ? <span className="text-[7px] leading-tight">LIVE</span> : isRefrain ? <Star size={10} className="text-yellow-500" /> : label}
                   </div>
-                  <div className="flex-1 p-2"><p className="text-xs leading-snug line-clamp-3" dangerouslySetInnerHTML={{ __html: verse.replace(/<\/?[^>]+(>|$)/g, "") }} /></div>
+                  <div className="flex-1 p-2"><p className={textDeck ? "text-sm whitespace-pre-line leading-snug" : "text-xs leading-snug line-clamp-3"}>{verse.replace(/<\/?[^>]+(>|$)/g, "")}</p></div>
                 </div>
               )
           })}

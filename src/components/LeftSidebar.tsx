@@ -421,6 +421,19 @@ export function LeftSidebar({ controls, themeFor, lite, setLite, slideSplit, obs
       // `parseService` lève un message explicite : on le laisse remonter.
       const { document, origin, dropped } = parseService(contents);
 
+      // Un sermon partagé seul par Adventools complète le programme de la régie.
+      const [sermon] = document.items;
+      if (!portable && !dropped && document.title === "Adventools" && document.items.length === 1 &&
+          sermon.type === "text" && sermon.title.startsWith("Sermon · ")) {
+        const { ask } = await import('@tauri-apps/plugin-dialog');
+        if (await ask(`Ajouter « ${sermon.title} » à la suite du programme actuel ?`, {title: "Sermon Adventools"})) {
+          const item = { id: newItemId(), type: "text", title: sermon.title, lyrics: sermon.lyrics };
+          setPlaylist((rows: any[]) => [...rows, item]);
+          setAgendaNotice({ kind: "ok", text: "Sermon ajouté à l’agenda." });
+        }
+        return;
+      }
+
       const apply = () => {
         setPlaylist(document.items);
         const details = [

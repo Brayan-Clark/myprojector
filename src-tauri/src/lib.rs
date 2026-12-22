@@ -1,7 +1,6 @@
 use rusqlite::{Connection, Result};
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::fs;
 use std::io::Write;
@@ -11,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use warp::http;
 use warp::Filter;
 
+mod media_worker;
 mod voice;
 mod events;
 mod storage;
@@ -56,13 +56,6 @@ const IMAGE_SIZE_LIMIT: u64 = 6 * 1024 * 1024; // 6 Mo
 const IMAGE_MAX_WIDTH: u64 = 2560;
 const IMAGE_MAX_HEIGHT: u64 = 1440;
 
-// Fichiers en cours de traitement (évite de compresser deux fois le même).
-static COMPRESSING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-
-fn compressing_lock() -> &'static Mutex<HashSet<String>> {
-    COMPRESSING.get_or_init(|| Mutex::new(HashSet::new()))
-}
-
 fn file_ext(path: &Path) -> String {
     path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
 }
@@ -84,24 +77,34 @@ fn file_size(path: &Path) -> u64 {
 /// la projection se fige pendant toute la durée de la compression.
 fn encoder_threads() -> usize {
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2);
-    std::cmp::max(1, cores / 2)
+    (cores / 2).clamp(1, 2)
 }
 
 /// Construit une commande ffmpeg/ffprobe qui ne peut pas voler le CPU à la
 /// projection : priorité minimale (nice 19) quand `nice` est disponible.
 fn low_priority_command(program: &Path) -> Command {
+    let mut cmd = Command::new(program);
     #[cfg(unix)]
-    {
-        if Path::new("/usr/bin/nice").exists() {
-            let mut cmd = Command::new("/usr/bin/nice");
-            cmd.arg("-n").arg("19").arg(program);
-            return cmd;
-        }
+    if Path::new("/usr/bin/nice").exists() {
+        cmd = Command::new("/usr/bin/nice");
+        cmd.arg("-n").arg("19").arg(program);
     }
-    Command::new(program)
+    #[cfg(target_os = "linux")]
+    media_worker::bind_to_parent(&mut cmd);
+    cmd
 }
 
+// Une bibliothèque de N fichiers ne doit pas lancer 2N commandes -version.
+// Ne pas mémoriser un échec : l’utilisateur peut installer FFmpeg à chaud.
 fn ffmpeg_path() -> Option<PathBuf> {
+    static TOOL: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(tool) = TOOL.get() { return Some(tool.clone()); }
+    let path = find_ffmpeg()?;
+    let _ = TOOL.set(path.clone());
+    Some(path)
+}
+
+fn find_ffmpeg() -> Option<PathBuf> {
     // 1) Dans le PATH
     if Command::new("ffmpeg").arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
         return Some(PathBuf::from("ffmpeg"));
@@ -120,6 +123,14 @@ fn ffmpeg_path() -> Option<PathBuf> {
 }
 
 fn ffprobe_path() -> Option<PathBuf> {
+    static TOOL: OnceLock<PathBuf> = OnceLock::new();
+    if let Some(tool) = TOOL.get() { return Some(tool.clone()); }
+    let path = find_ffprobe()?;
+    let _ = TOOL.set(path.clone());
+    Some(path)
+}
+
+fn find_ffprobe() -> Option<PathBuf> {
     let ff = ffmpeg_path()?;
     if ff == Path::new("ffmpeg") {
         if Command::new("ffprobe").arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
@@ -177,12 +188,9 @@ fn needs_image_compression(path: &Path) -> bool {
 fn compress_video(path: &Path) -> Result<(), String> {
     let ff = ffmpeg_path().ok_or("ffmpeg introuvable")?;
     let ext = file_ext(path);
-    let file_name = path.file_name().and_then(|n| n.to_str()).ok_or("Nom de fichier invalide")?;
-    let tmp = path.with_file_name(format!("{}.opt.{}", file_name, ext));
-
-    let scale = "scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos";
+    let scale = "scale=1920:1080:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos";
     let mut cmd = low_priority_command(&ff);
-    cmd.arg("-hide_banner").arg("-loglevel").arg("error").arg("-y")
+    cmd.args(["-filter_threads", "1"]).arg("-hide_banner").arg("-loglevel").arg("error").arg("-y")
         .arg("-threads").arg(encoder_threads().to_string())
         .arg("-i").arg(path)
         .arg("-vf").arg(scale)
@@ -203,17 +211,9 @@ fn compress_video(path: &Path) -> Result<(), String> {
         }
     }
 
-    cmd.arg(&tmp);
-    let out = cmd.output().map_err(|e| format!("ffmpeg: {}", e))?;
-    if !out.status.success() {
-        let _ = fs::remove_file(&tmp);
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("échec ffmpeg: {}", err.trim()));
-    }
-
-    // Remplace l'original par la version allégée (même chemin = références intactes)
-    fs::rename(&tmp, path).map_err(|e| format!("renommage: {}", e))?;
-    Ok(())
+    // Après -i, -threads limite également l’encodeur (avant -i, le décodeur).
+    cmd.arg("-threads:v").arg(encoder_threads().to_string());
+    media_worker::encode(&mut cmd, path, &ext)
 }
 
 /// Redimensionne une image "en place" (max 2560x1440) et la ré-encode.
@@ -221,12 +221,10 @@ fn compress_image(path: &Path) -> Result<(), String> {
     let ff = ffmpeg_path().ok_or("ffmpeg introuvable")?;
     let ext = file_ext(path);
     if ext == "gif" { return Err("gif animé ignoré".into()); }
-    let file_name = path.file_name().and_then(|n| n.to_str()).ok_or("Nom de fichier invalide")?;
-    let tmp = path.with_file_name(format!("{}.opt.{}", file_name, ext));
-
     let scale = "scale=2560:1440:force_original_aspect_ratio=decrease:flags=lanczos";
     let mut cmd = low_priority_command(&ff);
-    cmd.arg("-hide_banner").arg("-loglevel").arg("error").arg("-y")
+    cmd.args(["-filter_threads", "1"]).arg("-hide_banner").arg("-loglevel").arg("error").arg("-y")
+        .arg("-threads").arg(encoder_threads().to_string())
         .arg("-i").arg(path)
         .arg("-vf").arg(scale);
 
@@ -236,21 +234,15 @@ fn compress_image(path: &Path) -> Result<(), String> {
         _ => { cmd.args(["-q:v", "3"]); } // jpg/jpeg
     }
 
-    cmd.arg(&tmp);
-    let out = cmd.output().map_err(|e| format!("ffmpeg: {}", e))?;
-    if !out.status.success() {
-        let _ = fs::remove_file(&tmp);
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("échec ffmpeg: {}", err.trim()));
-    }
-
-    fs::rename(&tmp, path).map_err(|e| format!("renommage: {}", e))?;
-    Ok(())
+    // Après -i, -threads limite également l’encodeur (avant -i, le décodeur).
+    cmd.arg("-threads:v").arg(encoder_threads().to_string());
+    media_worker::encode(&mut cmd, path, &ext)
 }
 
 /// Compresse un fichier s'il est trop lourd. Retourne true si compressé.
 fn optimize_file(path: &Path) -> Result<bool, String> {
-    if !path.is_file() { return Ok(false); }
+    let _serial = media_worker::SERIAL.lock().unwrap();
+    if media_worker::stopping() || !path.is_file() { return Ok(false); }
 
     // Ignore les fichiers temporaires de compression restants
     if path.file_name().and_then(|n| n.to_str()).map(|n| n.contains(".opt.")).unwrap_or(false) {
@@ -267,21 +259,8 @@ fn optimize_file(path: &Path) -> Result<bool, String> {
 
     if !heavy { return Ok(false); }
 
-    // Évite de traiter deux fois le même fichier en parallèle
-    let key = path.to_string_lossy().to_string();
-    {
-        let mut set = compressing_lock().lock().unwrap();
-        if set.contains(&key) { return Ok(false); }
-        set.insert(key.clone());
-    }
-
     let before = file_size(path);
     let result = if is_video { compress_video(path) } else { compress_image(path) };
-
-    {
-        let mut set = compressing_lock().lock().unwrap();
-        set.remove(&key);
-    }
 
     match result {
         Ok(()) => {
@@ -302,10 +281,30 @@ struct OptimizeReport {
     messages: Vec<String>,
 }
 
-/// `hold` est consulté avant CHAQUE fichier : tant qu'il renvoie true on attend.
-/// Cela permet de suspendre la compression dès qu'une projection démarre, même
-/// si le scan avait déjà commencé.
-fn scan_folder(folder: &Path, report: &mut OptimizeReport, hold: &dyn Fn() -> bool) {
+// Un seul consommateur, même lors d'un import de plusieurs dizaines de fichiers.
+fn queue_import(app: tauri::AppHandle, path: PathBuf) {
+    use std::sync::mpsc::{channel, Sender};
+    static QUEUE: OnceLock<Sender<(tauri::AppHandle, PathBuf)>> = OnceLock::new();
+    if !is_video_file(&path) && !is_image_file(&path) { return; }
+    let queue = QUEUE.get_or_init(|| {
+        let (tx, rx) = channel::<(tauri::AppHandle, PathBuf)>();
+        std::thread::spawn(move || {
+            for (app, path) in rx {
+                while !media_worker::stopping() && app.get_webview_window("live").is_some() {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+                if media_worker::stopping() { break; }
+                if let Err(e) = optimize_file(&path) {
+                    eprintln!("Optimisation impossible : {e}");
+                }
+            }
+        });
+        tx
+    });
+    let _ = queue.send((app, path));
+}
+
+fn scan_folder(folder: &Path, report: &mut OptimizeReport) {
     let entries = match fs::read_dir(folder) {
         Ok(e) => e,
         Err(_) => return,
@@ -313,9 +312,7 @@ fn scan_folder(folder: &Path, report: &mut OptimizeReport, hold: &dyn Fn() -> bo
     for entry in entries.flatten() {
         let path = entry.path();
         if !path.is_file() { continue; }
-        while hold() {
-            std::thread::sleep(std::time::Duration::from_secs(30));
-        }
+        if media_worker::stopping() { return; }
         report.scanned += 1;
         match optimize_file(&path) {
             Ok(true) => {
@@ -349,8 +346,8 @@ async fn optimize_all_media(app_handle: tauri::AppHandle) -> Result<OptimizeRepo
         let root = get_data_root(&app_handle)?;
         let mut report = OptimizeReport { scanned: 0, compressed: 0, skipped: 0, errors: 0, messages: Vec::new() };
         // Déclenché manuellement par l'utilisateur : on ne suspend pas.
-        scan_folder(&root.join("backgrounds"), &mut report, &|| false);
-        scan_folder(&root.join("media"), &mut report, &|| false);
+        scan_folder(&root.join("backgrounds"), &mut report);
+        scan_folder(&root.join("media"), &mut report);
         Ok(report)
     })
     .await
@@ -2333,7 +2330,7 @@ fn list_media_files(app_handle: tauri::AppHandle) -> Result<Vec<LibraryFile>, St
             let Ok(kind) = entry.file_type() else { continue };
             if kind.is_dir() && folder == dir && entry.file_name().to_string_lossy().starts_with("culte-") {
                 dirs.push(path);
-            } else if kind.is_file() {
+            } else if kind.is_file() && !entry.file_name().to_string_lossy().starts_with(".myprojector.opt.") {
                 files.push(LibraryFile {
                     filename: path.strip_prefix(&dir).unwrap_or(&path).to_string_lossy().to_string(),
                     path: path.to_string_lossy().to_string(),
@@ -2719,7 +2716,8 @@ fn list_backgrounds(app_handle: tauri::AppHandle) -> Result<Vec<String>, String>
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
         if path.is_file() {
-            if let Some(_filename) = path.file_name().and_then(|n| n.to_str()) {
+            if let Some(filename) = path.file_name().and_then(|n| n.to_str()) {
+                if filename.starts_with(".myprojector.opt.") { continue; }
                 let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
                 if ["png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "ogg", "mov", "mkv", "avi", "m4v"].contains(&ext.as_str()) {
                     files.push(path.to_string_lossy().to_string());
@@ -2762,17 +2760,7 @@ fn import_background(app_handle: tauri::AppHandle, source_path: String) -> Resul
         fs::copy(src, &dest_path).map_err(|e| e.to_string())?;
     }
 
-    // Compression automatique en arrière-plan : si le fichier est trop lourd,
-    // il est remplacé "en place" par une version allégée (même chemin, donc
-    // toutes les références existantes restent valides).
-    let optimize_target = dest_path.clone();
-    std::thread::spawn(move || {
-        match optimize_file(&optimize_target) {
-            Ok(true) => println!("Fond optimisé: {:?}", optimize_target),
-            Ok(false) => println!("Fond déjà léger: {:?}", optimize_target),
-            Err(e) => eprintln!("Optimisation du fond échouée {:?}: {}", optimize_target, e),
-        }
-    });
+    queue_import(app_handle, dest_path.clone());
 
     // Return the absolute path
     Ok(dest_path.to_string_lossy().to_string())
@@ -2849,15 +2837,7 @@ fn import_media(app_handle: tauri::AppHandle, source_path: String) -> Result<Str
         fs::copy(src, &dest_path).map_err(|e| e.to_string())?;
     }
 
-    // Compression automatique en arrière-plan (même logique que les fonds).
-    let optimize_target = dest_path.clone();
-    std::thread::spawn(move || {
-        match optimize_file(&optimize_target) {
-            Ok(true) => println!("Média agenda optimisé: {:?}", optimize_target),
-            Ok(false) => println!("Média agenda déjà léger: {:?}", optimize_target),
-            Err(e) => eprintln!("Optimisation du média échouée {:?}: {}", optimize_target, e),
-        }
-    });
+    queue_import(app_handle, dest_path.clone());
 
     Ok(dest_path.to_string_lossy().to_string())
 }
@@ -3607,57 +3587,7 @@ pub fn run() {
                 });
             });
 
-            // Analyse des médias déjà en place : re-compresse en arrière-plan les
-            // fichiers trop lourds (démarrage différé pour ne pas ralentir
-            // l'ouverture de l'application).
-            {
-                let handle = app.handle().clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(15));
-                    if ffmpeg_path().is_none() {
-                        println!("Optimisation des médias: ffmpeg introuvable, ignoré.");
-                        return;
-                    }
-                    // Sur une machine à deux coeurs, `nice` ne suffit pas :
-                    // ffprobe puis ffmpeg occupent la moitié du processeur, et
-                    // la moitié restante doit déjà décoder la vidéo, peindre
-                    // l'interface et alimenter le pipeline audio. Résultat
-                    // observé : audio haché et vidéo saccadée pendant les
-                    // premières minutes de chaque session. L'optimisation est
-                    // un confort, pas une fonction : on la réserve aux
-                    // machines qui peuvent la payer.
-                    let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
-                    if cores < 4 {
-                        println!(
-                            "Optimisation des médias: {cores} coeur(s) seulement, ignorée \
-                             (elle volerait le processeur à la lecture)."
-                        );
-                        return;
-                    }
-                    // JAMAIS pendant une projection : une compression H.264 sature
-                    // le CPU et fige le passage à la diapo suivante. On attend que
-                    // la fenêtre "live" soit refermée.
-                    while handle.get_webview_window("live").is_some() {
-                        std::thread::sleep(std::time::Duration::from_secs(30));
-                    }
-                    let root = match get_data_root(&handle) {
-                        Ok(p) => p,
-                        Err(e) => {
-                            eprintln!("Optimisation des médias: app_data_dir: {}", e);
-                            return;
-                        }
-                    };
-                    let mut report = OptimizeReport { scanned: 0, compressed: 0, skipped: 0, errors: 0, messages: Vec::new() };
-                    let presenting = || handle.get_webview_window("live").is_some();
-                    scan_folder(&root.join("backgrounds"), &mut report, &presenting);
-                    scan_folder(&root.join("media"), &mut report, &presenting);
-                    println!(
-                        "Optimisation des médias terminée: {} analysés, {} compressés, {} déjà légers, {} erreurs",
-                        report.scanned, report.compressed, report.skipped, report.errors
-                    );
-                });
-            }
-            
+            // Seuls les imports et le bouton Optimiser déclenchent une conversion.
             Ok(())
         })
         .on_page_load(|_webview, _payload| {
@@ -3829,6 +3759,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_, event| {
-            if matches!(event, tauri::RunEvent::Exit) { hotspot::cleanup(); }
+            if matches!(event, tauri::RunEvent::Exit) {
+                media_worker::shutdown();
+                hotspot::cleanup();
+            }
         });
 }

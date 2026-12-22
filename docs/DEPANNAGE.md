@@ -41,10 +41,17 @@ débloque la lecture pour toute la session.
 
 ### L'interface se fige plusieurs secondes en changeant de diapo
 
-Vidéo trop lourde. L'application re-transcode automatiquement au-delà de 80 Mo,
-1920×1080 ou 10 Mbps — **si ffmpeg est installé**. La compression est mise en
-pause tant que la fenêtre de projection est ouverte : ferme le direct quelques
-minutes pour la laisser se faire.
+Si FFmpeg est installé, MyProjector optimise les vidéos importées qui dépassent
+80 Mo, 1920×1080 ou 10 Mbps. Fermez la projection pour permettre le démarrage
+des conversions en attente. Pour les fichiers déjà présents, utilisez **Optimiser**.
+
+### Le processeur reste occupé après la fermeture sous Linux
+
+Dans le moniteur système, affichez la ligne de commande du processus `ffmpeg`.
+Vérifiez si les chemins correspondent aux médias de MyProjector. D’autres logiciels
+peuvent utiliser le même outil. Les anciennes versions pouvaient laisser une
+conversion active après la fermeture. La nouvelle gestion des conversions arrête
+celle de la session en cours et laisse les fichiers sources intacts en cas d’arrêt.
 
 ---
 

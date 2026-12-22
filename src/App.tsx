@@ -209,27 +209,17 @@ function Controller() {
   };
 
   useEffect(() => {
-    refreshCameras();
-    
-    // Refresh periodically if camera is active
-    const interval = setInterval(() => {
-      const hasLabels = cameraList.some(c => c.label);
-      if (isCameraActive && !hasLabels) {
-        refreshCameras();
-      }
-    }, 10000);
-
-    const handleDeviceChange = () => {
-      console.log("Devices changed, refreshing...");
-      refreshCameras();
-    };
-
+    // Le bouton Caméra lance la première recherche, sans solliciter PipeWire au démarrage.
+    if (!isCameraActive) return;
+    const handleDeviceChange = () => { void refreshCameras(); };
     navigator.mediaDevices?.addEventListener('devicechange', handleDeviceChange);
+    const retry = cameraList.some(c => c.label) ? undefined :
+      window.setInterval(handleDeviceChange, 10000);
     return () => {
       navigator.mediaDevices?.removeEventListener('devicechange', handleDeviceChange);
-      clearInterval(interval);
+      window.clearInterval(retry);
     };
-  }, [isCameraActive]);
+  }, [isCameraActive, cameraList, selectedCamera]);
 
   // Store app data path in localStorage so LiveView and other windows can use it
   useEffect(() => {
