@@ -17,6 +17,7 @@ mod storage;
 mod hotspot;
 mod portable;
 mod remote;
+mod phone_access;
 mod youtube;
 mod video_tool;
 
@@ -3810,6 +3811,7 @@ pub fn run() {
             set_remote_enabled,
             set_remote_state,
             remote::remote_role,
+            phone_access::phone_firewall,
             clear_audio_cache,
             clean_partial_downloads,
             cache_manifest,

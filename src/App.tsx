@@ -1069,6 +1069,7 @@ function Controller() {
     invoke('set_remote_state', {
       state: JSON.stringify({
         agenda: playlist.map(i=>i.title),
+        agendaIndex: isBaseScreenProjected ? -1 : playlist.findIndex(i => i.id === projectedSong?.id),
         current: show ? projectedSlides[projectedVerseIdx] : '',
         next: show ? projectedSlides[projectedVerseIdx+1] : '',
         live: isLiveActive,
@@ -1356,8 +1357,8 @@ function Controller() {
       <UpdateBanner />
       {missingDrive&&<p role="alert" className="bg-amber-950 px-4 py-2 text-amber-100">Support externe absent · bibliothèque du PC active. Reconnectez le support et redémarrez ou ouvrez Agenda → Profils.</p>}
       {(locked||rehearsal)&&<p className="text-center text-xs bg-indigo-950">{locked?"Agenda verrouillé · ":""}{rehearsal?"Répétition sans vidéoprojecteur":""} · Agenda → Régie</p>}
-      {inbox.length>0&&<div className="bg-indigo-950 px-4 py-2 text-sm flex items-center gap-3"><span className="max-h-24 overflow-auto flex-1 whitespace-pre-wrap break-all">Téléphone · {inbox[0]}</span>
-        <button disabled={locked} onClick={()=>{setPlaylist(old=>[...old,...conferenceNotes(inbox[0])]);receive(old=>old.slice(1))}}>Ajouter à l’agenda</button>
+      {inbox.length>0&&<div className="bg-indigo-950 px-4 py-2 text-sm flex items-center gap-3"><span className="max-h-24 overflow-auto flex-1 whitespace-pre-wrap break-all">Programme reçu · {inbox[0]}</span>
+        <button className="rounded bg-indigo-600 px-3 py-2 text-white disabled:opacity-50" disabled={locked} onClick={()=>{setPlaylist(old=>[...old,...conferenceNotes(inbox[0])]);receive(old=>old.slice(1))}}>Ajouter à l’agenda</button>
         <button onClick={()=>receive(old=>old.slice(1))}>Ignorer</button></div>}
       {saveError && <p role="alert" className="bg-amber-950 px-4 py-2 text-amber-100">{saveError}</p>}
 

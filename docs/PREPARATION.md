@@ -50,6 +50,15 @@ La fenêtre principale conserve l’agenda et propose une reprise pendant douze 
 
 Activer la télécommande depuis la bibliothèque. Scanner le QR de l’adresse correspondant au réseau du téléphone, puis entrer le code de session (deux mots bibliques et trois chiffres) et toucher **Demander l’accès**. Comparer les huit caractères affichés sur le téléphone à ceux de la demande sur le PC avant de choisir un rôle. Le code secret ne figure pas dans le QR.
 
+### Connecter plusieurs téléphones
+
+1. Connectez le PC et les téléphones au même Wi-Fi privé. Inutile de créer un point d’accès si les appareils communiquent déjà. Évitez les réseaux invités qui isolent les appareils.
+2. Dans **Bibliothèque → Télécommande**, choisissez **Adventools** pour préremplir l’adresse du PC ou **Navigateur** pour ouvrir les commandes sans installer l’application. Si le téléphone ne reconnaît pas le QR, recopiez l’adresse dans **Adventools → Outils → MyProjector → Télécommande**.
+3. Chaque personne utilise le même code de session. Comparez chaque identifiant séparément avant d’autoriser son rôle.
+4. Pour transférer une préparation, choisissez **Prédicateur** ou **Opérateur**. Dans Adventools, touchez **Envoyer mon programme** et confirmez. Sur le PC, revenez à la régie puis cliquez sur **Ajouter à l’agenda**.
+
+Si aucune demande n’arrive, actualisez l’adresse du PC. Sous Windows, autorisez MyProjector sur les réseaux privés dans **Sécurité Windows → Pare-feu et protection réseau → Autoriser une application à travers le pare-feu**. Sous Linux avec UFW, ouvrez **Aucune demande reçue ? Pare-feu Linux** sous la bonne adresse du PC. Saisissez l’adresse Wi-Fi du téléphone et confirmez dans la fenêtre système. Répétez uniquement pour les téléphones bloqués. La règle TCP 11224 reste liée aux deux adresses et à l’interface, même après la séance. Utilisez **Retirer la règle** avant de changer de réseau ou si l’autorisation est temporaire. Une adresse peut être réattribuée.
+
 | Rôle | Actions |
 | --- | --- |
 | Lecture seule | Consulter l’agenda, le texte courant et le texte suivant |

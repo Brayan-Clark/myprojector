@@ -1,5 +1,12 @@
 # Journal des modifications
 
+## 0.6.3 — Connexion des téléphones et transfert du programme
+
+- Dans **Bibliothèque → Télécommande**, choisissez le QR pour Adventools 1.3.15 ou pour le navigateur. Chaque personne saisit le code de session et reçoit son rôle sur le PC.
+- Si aucune demande n’arrive, consultez l’aide Windows ou gérez une autorisation individuelle sous Linux avec UFW et une confirmation graphique.
+- Après un envoi depuis Adventools, revenez à la régie et cliquez sur **Ajouter à l’agenda**. Le programme reçu est visible avant l’ajout.
+- La télécommande Adventools distingue le passage au prochain élément de l’agenda du passage à la diapositive suivante. Voir le [guide de connexion](docs/PREPARATION.md#télécommande).
+
 ## 0.6.2 — Missions, déroulé du sabbat et télécommande
 
 - Correction du contrôle de taille qui pouvait supprimer un fichier missionnaire complet. La progression est visible sous la publication. L’AppImage utilise aussi les certificats du système.
