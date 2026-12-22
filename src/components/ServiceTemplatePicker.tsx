@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import {
   allTemplates, deleteUserTemplate, duplicateTemplate, formatDuration,
-  saveUserTemplate, templateItems, totalMinutes,
+  saveUserTemplate, templateItems, programItem, totalMinutes,
   type ServiceTemplate, type TemplateKind, type TemplateStep,
 } from "../lib/serviceTemplates";
 import type { PlaylistItem } from "../lib/items";
@@ -167,7 +167,7 @@ export function ServiceTemplatePicker({ onClose, onApply }: {
           : <TemplateDetail
               template={selected!}
               onClose={onClose}
-              onApply={() => onApply(selected!, templateItems(selected!))}
+              onApply={(compact) => onApply(selected!, compact ? [programItem(selected!)] : templateItems(selected!))}
               onEdit={() => startEdit(selected!)}
               onDuplicate={() => {
                 const copy = duplicateTemplate(selected!);
@@ -185,11 +185,12 @@ export function ServiceTemplatePicker({ onClose, onApply }: {
 function TemplateDetail({ template, onClose, onApply, onEdit, onDuplicate, onDelete }: {
   template: ServiceTemplate;
   onClose: () => void;
-  onApply: () => void;
+  onApply: (compact: boolean) => void;
   onEdit: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
+  const [compact, setCompact] = useState(true);
   const style = KINDS[template.kind];
   const Icon = style.icon;
   const minutes = totalMinutes(template);
@@ -272,15 +273,15 @@ function TemplateDetail({ template, onClose, onApply, onEdit, onDuplicate, onDel
         </ol>
 
         <p className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-relaxed text-amber-300/90">
-          Les étapes sont des repères : elles n'affichent rien à l'écran. Remplace-les
-          par le cantique, le texte ou la vidéo au fur et à mesure de ta préparation.
+          <label><input type="checkbox" checked={compact} onChange={e => setCompact(e.target.checked)} /> Un seul programme dans l’agenda</label>
+          <br />{compact ? "Cliquez sur une ligne pour projeter son titre. Les notes restent en régie." : "Chaque étape devient un repère séparé à compléter."}
         </p>
       </div>
 
       {/* Actions */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-white/5 px-6 py-3">
         <button
-          onClick={onApply}
+          onClick={() => onApply(compact)}
           className="flex items-center gap-1.5 rounded-lg bg-[#5865f2] px-4 py-2 text-xs font-bold text-white transition hover:bg-[#4752c4]"
         >
           <Check size={14} /> Ajouter à l'agenda

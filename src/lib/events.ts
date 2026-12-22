@@ -98,15 +98,34 @@ export function resources(data: any): Resource[] {
 export async function catalogue(path: string): Promise<Resource[]> {
   if (!/^[a-z0-9_-]+(?:\/[a-z0-9_-]+)+\.json$/i.test(path))
     throw Error("Adresse inconnue");
-  // Le pont natif borne la réponse à 8 Mio et interdit les redirections.
-  const res = isTauri() ? null : await fetch(
-    "https://sabbath-school.adventech.io/api/v3/" + path,
-    { cache: "no-cache", signal: AbortSignal.timeout?.(10000) },
-  ).catch(() => null);
-  if (res && !res.ok) throw Error("Catalogue inaccessible · " + res.status);
-  const data = res
-    ? await res.text()
-    : await invoke<string>("adventech_catalog", { path });
+  const browser = async () => {
+    const res = await fetch("https://sabbath-school.adventech.io/api/v3/" + path, {
+      cache: "no-cache", redirect: "error", signal: AbortSignal.timeout?.(12000),
+    });
+    if (!res.ok) throw Error("Catalogue inaccessible · " + res.status);
+    const limit = 8 * 1024 * 1024;
+    const reader = res.body?.getReader();
+    if (!reader) throw Error("Catalogue vide");
+    const decoder = new TextDecoder();
+    let size = 0, text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return text + decoder.decode();
+      if ((size += value.byteLength) > limit) {
+        await reader.cancel();
+        throw Error("Catalogue trop volumineux");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  };
+  // Certains environnements AppImage et WebKit utilisent des magasins de certificats distincts.
+  const data = isTauri()
+    ? await invoke<string>("adventech_catalog", { path }).catch(async (error) => {
+        if (/404|403|volumineux/i.test(String(error))) throw error;
+        try { return await browser(); }
+        catch { throw error; }
+      })
+    : await browser();
   if (data.trimStart().startsWith("<"))
     throw Error(
       "Pas de catalogue publié pour cette sélection. Essayez une autre langue ou un autre trimestre.",

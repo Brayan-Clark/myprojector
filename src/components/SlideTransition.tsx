@@ -62,16 +62,18 @@ export function SlideTransition({
   const [shown, setShown] = useState<{ key: string; prev: { key: string; node: ReactNode } | null }>(
     () => ({ key: contentKey, prev: null })
   );
+  const outgoingAllowed = useRef(keepPrevious);
   const lastChildren = useRef<ReactNode>(children);
 
   if (shown.key !== contentKey) {
     setShown({
       key: contentKey,
-      prev: animated && keepPrevious ? { key: shown.key, node: lastChildren.current } : null,
+      prev: animated && keepPrevious && outgoingAllowed.current ? { key: shown.key, node: lastChildren.current } : null,
     });
   }
   // Après la comparaison : on garde le rendu de CETTE diapo pour le jour où
   // elle deviendra la sortante.
+  outgoingAllowed.current = keepPrevious;
   lastChildren.current = children;
 
   const previous = shown.prev;

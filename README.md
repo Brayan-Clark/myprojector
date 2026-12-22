@@ -200,7 +200,7 @@ de diapo interrompt la lecture.
 
 1. Dans **Bibliothèque → Télécommande**, cliquez sur **Créer le Wi-Fi et activer la télécommande**. Le PC peut quitter son réseau actuel.
 2. Sur le téléphone, rejoignez le réseau MyProjector avec le mot de passe affiché. Acceptez de rester connecté même sans Internet.
-3. Ouvrez l’adresse HTTP indiquée dans le navigateur, puis saisissez le code à six chiffres de la télécommande. Si plusieurs adresses apparaissent, choisissez celle du réseau Wi-Fi créé. Le pare-feu doit permettre au téléphone de joindre le port TCP 11224 sur ce réseau.
+3. Ouvrez l’adresse HTTP indiquée dans le navigateur, puis saisissez le code de session (deux mots bibliques et trois chiffres) de la télécommande. Si plusieurs adresses apparaissent, choisissez celle du réseau Wi-Fi créé. Le pare-feu doit permettre au téléphone de joindre le port TCP 11224 sur ce réseau.
 4. Après la présentation, désactivez la télécommande et arrêtez le réseau temporaire. Ces deux commandes sont indépendantes.
 
 Linux utilise NetworkManager, nmcli, dnsmasq et une carte compatible avec le mode

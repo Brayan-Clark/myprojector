@@ -37,15 +37,6 @@ export function describeVideoError(el: HTMLVideoElement): string {
 export function forceBackgroundPlayback(el: HTMLVideoElement, src: string, label = "Background"): () => void {
   let stopped = false;
 
-  // La source est posée ICI, pas via l'attribut JSX : le nettoyage la retire
-  // pour libérer le pipeline GStreamer, et React ne la remettrait jamais (sa
-  // valeur n'a pas changé de son point de vue). Avec StrictMode, qui monte les
-  // effets deux fois, la vidéo restait alors définitivement vide.
-  if (el.getAttribute("src") !== src) {
-    el.setAttribute("src", src);
-    el.load();
-  }
-
   // Ces propriétés doivent être posées en JS : WebKitGTK ignore parfois les
   // attributs HTML, et `muted` est la condition n°1 de l'autoplay.
   el.muted = true;
@@ -55,12 +46,21 @@ export function forceBackgroundPlayback(el: HTMLVideoElement, src: string, label
   el.playsInline = true;
   el.volume = 0;
 
+  // La source est posée ICI, pas via l'attribut JSX : le nettoyage la retire
+  // pour libérer le pipeline GStreamer, et React ne la remettrait jamais (sa
+  // valeur n'a pas changé de son point de vue). Avec StrictMode, qui monte les
+  // effets deux fois, la vidéo restait alors définitivement vide.
+  if (el.getAttribute("src") !== src) {
+    el.setAttribute("src", src);
+  }
+
   const attempt = () => {
     if (stopped || !el.isConnected) return;
     if (!el.paused && !el.ended) return;
     const p = el.play();
     if (p && typeof p.catch === "function") {
       p.catch((e: unknown) => {
+        if (stopped) return;
         const name = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
         const detail = `${label} play() refusé -> ${name}${el.error ? ` | ${describeVideoError(el)}` : ""}`
           + ` | muted=${el.muted} readyState=${el.readyState} src=${(el.currentSrc || "").slice(-40)}`;
@@ -89,6 +89,11 @@ export function forceBackgroundPlayback(el: HTMLVideoElement, src: string, label
   const onGesture = () => attempt();
   window.addEventListener("pointerdown", onGesture, true);
   window.addEventListener("keydown", onGesture, true);
+
+  // Le compositeur peut différer la lecture pendant le passage en plein écran.
+  document.addEventListener("visibilitychange", attempt);
+  window.addEventListener("pageshow", attempt);
+  window.addEventListener("focus", attempt);
 
   // --- Surveillance : relancer, et si besoin RECHARGER ---------------------
   //
@@ -163,6 +168,9 @@ export function forceBackgroundPlayback(el: HTMLVideoElement, src: string, label
   return () => {
     stopped = true;
     window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", attempt);
+    window.removeEventListener("pageshow", attempt);
+    window.removeEventListener("focus", attempt);
     events.forEach((t) => el.removeEventListener(t, onEvent));
     el.removeEventListener("error", onError);
     window.removeEventListener("pointerdown", onGesture, true);

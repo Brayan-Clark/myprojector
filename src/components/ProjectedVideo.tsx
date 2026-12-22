@@ -1,4 +1,4 @@
-import { useEffect, useRef, memo } from "react";
+import { useLayoutEffect, useRef, memo } from "react";
 import { describeVideoError, releaseVideo } from "../lib/autoplay";
 
 /**
@@ -19,7 +19,7 @@ export const ProjectedVideo = memo(
   }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       const el = videoRef.current;
       if (!el) return;
 

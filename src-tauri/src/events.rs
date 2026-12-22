@@ -7,6 +7,36 @@ use std::{
     time::Duration,
 };
 
+fn adventech() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: std::sync::OnceLock<Result<reqwest::Client, String>> =
+        std::sync::OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            let builder = reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .connect_timeout(Duration::from_secs(12));
+            // Les chemins OpenSSL de l’AppImage ne sont pas toujours ceux de l’hôte.
+            #[cfg(target_os = "linux")]
+            let builder = if std::env::var_os("APPIMAGE").is_some() {
+                let roots = [
+                    "/etc/ssl/certs/ca-certificates.crt",
+                    "/etc/pki/tls/certs/ca-bundle.crt",
+                    "/etc/ssl/cert.pem",
+                ]
+                .iter()
+                .find_map(|path| reqwest::Certificate::from_pem_bundle(&fs::read(path).ok()?).ok());
+                builder
+                    .tls_backend_native()
+                    .tls_certs_merge(roots.into_iter().flatten())
+            } else {
+                builder
+            };
+            builder.build().map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
 fn valid_header(ext: &str, h: &[u8]) -> bool {
     match ext {
         "pdf" => h.starts_with(b"%PDF-"),
@@ -39,23 +69,6 @@ fn media_url(url: &str) -> Result<reqwest::Url, String> {
 }
 
 #[tauri::command]
-pub async fn mission_size(url: String) -> Result<Option<u64>, String> {
-    let response = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?
-        .head(media_url(&url)?)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(response
-        .headers()
-        .get("content-length")
-        .and_then(|s| s.to_str().ok()?.parse().ok()))
-}
-
-#[tauri::command]
 pub async fn mission_video(app_handle: tauri::AppHandle, url: String) -> Result<String, String> {
     let u = media_url(&url)?;
     let ext = u.path().rsplit('.').next().unwrap().to_owned();
@@ -67,53 +80,49 @@ pub async fn mission_video(app_handle: tauri::AppHandle, url: String) -> Result<
     if out.is_file() && !out.is_symlink() && crate::file_size(&out) > 0 {
         return Ok(out.to_string_lossy().into_owned());
     }
-    let mut response = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(Duration::from_secs(900))
-        .build()
-        .map_err(|e| e.to_string())?
+    let mut response = adventech()?
         .get(u)
+        .timeout(Duration::from_secs(900))
         .send()
         .await
         .map_err(|e| e.to_string())?;
     const LIMIT: u64 = 500 * 1024 * 1024;
-    if response.status() != reqwest::StatusCode::OK
-        || response.content_length().unwrap_or(0) > LIMIT
-    {
+    // content_length() est la taille restante, qui diminue pendant la lecture.
+    let expected = response.content_length();
+    if response.status() != reqwest::StatusCode::OK || expected.unwrap_or(0) > LIMIT {
         return Err(format!(
-            "Fichier indisponible ou supérieure à 500 Mo ({})",
+            "Fichier indisponible ou supérieur à 500 Mo ({})",
             response.status()
         ));
     }
-    let tmp = out.with_extension(format!("{ext}.part"));
-    let mut file = fs::File::create_new(&tmp)
-        .map_err(|e| format!("Téléchargement en cours ou espace indisponible : {e}"))?;
-    let result: Result<(), String> = async {
-        let mut n = 0;
-        let mut header = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
-            n += chunk.len() as u64;
-            if n > LIMIT {
-                return Err("Fichier supérieur à 500 Mo".into());
-            }
-            header.extend(chunk.iter().take(8 - header.len()).copied());
-            if header.len() == 8 && !valid_header(&ext, &header) {
-                return Err("Le fichier ne correspond pas au format attendu".into());
-            }
-            file.write_all(&chunk).map_err(|e| e.to_string())?;
+    let mut file = tempfile::Builder::new()
+        .prefix("mission-")
+        .suffix(".part")
+        .tempfile_in(&folder)
+        .map_err(|e| format!("Création du fichier impossible : {e}"))?;
+    let mut report = std::time::Instant::now();
+    use tauri::Emitter;
+    let mut n = 0;
+    let mut header = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        n += chunk.len() as u64;
+        if n > LIMIT {
+            return Err("Fichier supérieur à 500 Mo".into());
         }
-        if n < 16 || response.content_length().is_some_and(|len| len != n) {
-            return Err("Fichier incomplet".into());
+        header.extend(chunk.iter().take(8 - header.len()).copied());
+        if header.len() == 8 && !valid_header(&ext, &header) {
+            return Err("Le fichier ne correspond pas au format attendu".into());
         }
-        drop(file);
-        fs::rename(&tmp, &out).map_err(|e| e.to_string())
+        file.write_all(&chunk).map_err(|e| e.to_string())?;
+        if report.elapsed() >= Duration::from_millis(450) {
+            let _ = app_handle.emit_to("main", "mission_progress", (&url, n, expected));
+            report = std::time::Instant::now();
+        }
     }
-    .await;
-    if let Err(e) = result {
-        let _ = fs::remove_file(tmp);
-        return Err(e);
+    if n < 16 || expected.is_some_and(|len| len != n) {
+        return Err("Fichier incomplet".into());
     }
+    file.persist(&out).map_err(|e| e.error.to_string())?;
     Ok(out.to_string_lossy().into_owned())
 }
 
@@ -196,12 +205,9 @@ pub async fn adventech_catalog(path: String) -> Result<String, String> {
     {
         return Err("Catalogue inconnu".into());
     }
-    let mut response = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| e.to_string())?
+    let mut response = adventech()?
         .get(format!("https://sabbath-school.adventech.io/api/v3/{path}"))
+        .timeout(Duration::from_secs(20))
         .send()
         .await
         .map_err(|e| e.to_string())?

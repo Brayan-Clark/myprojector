@@ -94,6 +94,9 @@ export function getSlides(song: any, split?: Partial<SplitOptions> | null): stri
   const raw: string = song?.lyrics ?? "";
   if (!raw.trim()) return [""];
 
+  if (song.type === "custom" && song.program === true)
+    return raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+
   if (isMarkdown(song)) {
     const parts = raw
       .split(new RegExp(MARKDOWN_SLIDE_SEPARATOR.source, "m"))

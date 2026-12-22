@@ -1,4 +1,4 @@
-import { useEffect, useRef, memo } from "react";
+import { useLayoutEffect, useRef, memo } from "react";
 import { forceBackgroundPlayback } from "../lib/autoplay";
 
 /**
@@ -16,7 +16,7 @@ export const BackgroundVideo = memo(
   }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       const el = videoRef.current;
       if (!el) return;
       return forceBackgroundPlayback(el, src, label);

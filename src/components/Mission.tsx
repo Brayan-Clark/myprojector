@@ -1,6 +1,6 @@
 import { fetchLanguages, type SsLanguage } from "../lib/sabbathSchool";
 import { useState, useEffect, useRef, useMemo } from "react";
-import { confirm } from "@tauri-apps/plugin-dialog";
+import { listen } from "@tauri-apps/api/event";
 import { formatBytes } from "../lib/library";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -26,6 +26,7 @@ export function Mission({
     [query, search] = useState(""),
     [busy, wait] = useState(false),
     [notice, msg] = useState("");
+  const [selected, selectFile] = useState<Resource>();
   const [available, languages] = useState<SsLanguage[]>([]);
   const [actual, show] = useState("");
   const [limit, setLimit] = useState(40);
@@ -69,6 +70,7 @@ export function Mission({
   }
   async function read(path?: string) {
     const ticket = ++request.current;
+    selectFile(undefined);
     wait(true);
     msg("");
     search("");
@@ -98,30 +100,16 @@ export function Mission({
   }
   async function select(r: Resource) {
     if (r.index) return read(r.index);
+    selectFile(r);
     wait(true);
     pending(true);
     msg(r.video ? "Téléchargement du fichier…" : "");
     try {
       if (r.video) {
-        msg("Vérification de la taille…");
-        const size = await invoke<number | null>("mission_size", {
-          url: r.video,
-        }).catch(() => null);
-        if (size && size > 500 * 1024 * 1024)
-          throw Error("Fichier trop volumineux · " + formatBytes(size));
-        if (
-          !(await confirm(
-            r.title +
-              " · " +
-              (size ? formatBytes(size) : "Taille inconnue, maximum 500 Mo"),
-            { title: "Télécharger ce fichier ?" },
-          ))
-        ) {
-          msg("");
-          return;
-        }
-        msg("Téléchargement du fichier…");
-        const lyrics = await invoke<string>("mission_video", { url: r.video });
+        const stop = await listen<[string, number, number | null]>("mission_progress", ({ payload: [url, bytes, total] }) => {
+          if (url === r.video) msg("Téléchargement · " + formatBytes(bytes) + (total ? " / " + formatBytes(total) : ""));
+        }).catch(() => () => {});
+        const lyrics = await invoke<string>("mission_video", { url: r.video }).finally(stop);
         add({
           id: newItemId(),
           type: r.fileType || "video",
@@ -250,7 +238,7 @@ export function Mission({
             : ""}
         </p>
       )}
-      <p role="status">{notice || (busy ? "Chargement…" : "")}</p>
+      {!selected && <p role="status">{notice || (busy ? "Chargement…" : "")}</p>}
       {results.slice(0, limit)
         .map((r, i) => (
           <details key={i + ":" + r.title}>
@@ -258,13 +246,15 @@ export function Mission({
               {r.title} <small> · {r.group}</small>
             </summary>
             {r.text && <pre>{r.text.slice(0, 1200)}</pre>}
-            <button className="accent" onClick={() => select(r)}>
+            {r.video && <p>Copie locale · 500 Mo maximum par fichier</p>}
+            <button type="button" className="accent" onClick={() => select(r)}>
               {r.video
                 ? "Télécharger et ajouter à l’agenda"
                 : r.text
                   ? "Ajouter les diapositives"
                   : "Consulter la publication"}
             </button>
+            {selected === r && notice && <p role="status" className="evnotice">{notice}</p>}
           </details>
         ))}
       {results.length > limit && (

@@ -62,7 +62,7 @@ export function RemoteSection() {
     if (!status?.enabled && !network) return;
     const timer = window.setInterval(() => {
       if (!busy && !wifiBusy) void load();
-    }, 5000);
+    }, 2000);
     return () => window.clearInterval(timer);
   }, [status?.enabled, network, busy, wifiBusy, load]);
 
@@ -145,7 +145,7 @@ export function RemoteSection() {
           </p>
           <div className="flex flex-wrap items-center gap-2">
             Mot de passe Wi-Fi
-            <code className="rounded bg-black/30 px-2 py-1 text-sm text-white">
+            <code className="break-all rounded bg-black/30 px-2 py-1 text-sm text-white">
               {showPassword ? network.password : "••••••••••••••••"}
             </code>
             <button
@@ -155,11 +155,12 @@ export function RemoteSection() {
               {showPassword ? "Masquer" : "Afficher"}
             </button>
           </div>
-          <p>
-            Ouvrez ensuite l’adresse de la télécommande et saisissez le code à
-            six chiffres. Le réseau et la télécommande peuvent être arrêtés
-            séparément.
-          </p>
+          {showPassword && <div className="flex items-center gap-3">
+            <QRCodeSVG value={`WIFI:T:WPA;S:${network.ssid};P:${network.password};;`}
+              size={148} marginSize={4} title="Rejoindre le Wi-Fi temporaire" />
+            <span>Scannez avec l’appareil photo pour rejoindre ce Wi-Fi. Gardez ce QR privé.</span>
+          </div>}
+          <p>Une fois connecté, ouvrez Adventools → Outils → MyProjector. Utilisez le code de session ci-dessous pour demander l’accès.</p>
         </>
       ) : (
         supported && (
@@ -226,7 +227,7 @@ export function RemoteSection() {
           <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
             <div className="rounded-xl border border-white/10 bg-[#1e2131] p-5">
               <p className="mb-2 text-xs font-bold text-gray-200">
-                1 · Scanner le QR avec le téléphone{" "}
+                1 · Adresse du PC dans Adventools ou QR pour le navigateur{" "}
                 <button
                   onClick={load}
                   title="Actualiser les adresses"
@@ -273,19 +274,19 @@ export function RemoteSection() {
             </div>
             <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.07] p-5">
               <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
-                2 · Saisir le code
+                2 · Code de session
               </p>
-              <p className="mt-1 font-mono text-2xl font-black tracking-[0.3em] text-white">
+              <p className="mt-1 font-mono break-words text-xl font-black tracking-wide text-white">
                 {status.code}
               </p>
               <p className="mt-1 text-xs text-gray-400">
-                À saisir sur le téléphone. Un nouveau code est généré à chaque
-                activation.
+                Saisissez ces deux mots et les chiffres sur le téléphone. Les espaces et les tirets sont facultatifs.
               </p>
             </div>
           </div>
           <div className="space-y-3 rounded-xl border border-white/10 bg-[#1e2131] p-5 text-sm">
             <strong>3 · Autoriser le téléphone</strong>
+            {Object.values(status.devices).includes("pending") && <p className="text-amber-200" role="status">Demande reçue · choisissez un rôle dans la liste.</p>}
             <p>
               Comparez les huit caractères affichés sur le téléphone avant de
               choisir son rôle. Une actualisation demande une nouvelle

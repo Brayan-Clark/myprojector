@@ -380,6 +380,9 @@ export function MiddleEditor({
       ) : (
         /* ====== MODE TEXTE / EDIT ====== */
         <div className="flex-1 p-4 overflow-y-auto">
+          {activeSong?.program && <p className="mb-3 text-xs text-indigo-200">
+            {isEditing ? "Une ligne par étape. Enregistrez puis cliquez pour projeter." : "Cliquez sur une étape pour la projeter. Modifiez le programme avec Éditer."}
+          </p>}
           {isEditing ? (
             <textarea
               className="w-full h-full bg-[#18191c] p-3 rounded text-gray-200 resize-none outline-none leading-relaxed text-sm font-medium ring-1 ring-[#5865f2]"
@@ -390,6 +393,14 @@ export function MiddleEditor({
               }}
             />
           ) : (
+            activeSong?.program === true ? <div className="space-y-2">
+              {getSlides(activeSong).map((line, i) => (
+                <button key={i} disabled={!line} onClick={() => sync.project(i)}
+                  className="flex items-center w-full text-left gap-3 rounded-lg bg-[#242630] p-3 text-gray-100 hover:bg-indigo-700">
+                  <span className="text-xs text-indigo-300">{String(i + 1).padStart(2, "0")}</span>{line}
+                </button>
+              ))}
+            </div> :
             <div className="w-full text-gray-200 whitespace-pre-line leading-relaxed text-sm font-medium">
               {localContent}
             </div>

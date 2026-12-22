@@ -3,7 +3,7 @@ import { emitTo } from "@tauri-apps/api/event";
 import { buildProfile } from "../lib/profile";
 import { confirm, save } from "@tauri-apps/plugin-dialog";
 import { invoke } from "@tauri-apps/api/core";
-import { allTemplates, templateItems } from "../lib/serviceTemplates";
+import { allTemplates, templateItems, programItem } from "../lib/serviceTemplates";
 import { localIso, nextSabbath, buildSabbathPlan } from "../lib/sabbathPlan";
 import { fetchIndex } from "../lib/sabbathSchool";
 import { conferenceNotes, hhmm, schedule } from "../lib/events";
@@ -442,6 +442,10 @@ export default function EventHub(p: Props) {
               >
                 Ajouter les étapes
               </button>
+              <button onClick={() => {
+                add(programItem(templates.find(t => t.id === model)!));
+                page(2);
+              }}>Un programme par lignes</button>
             </div>
             <details>
               <summary>
@@ -521,6 +525,11 @@ export default function EventHub(p: Props) {
                   }
                 />{" "}
                 Mofon’aina
+              </label>
+              <label>
+                <input type="checkbox" checked={prefs.compact !== false}
+                  onChange={e => configure({ ...prefs, compact: e.target.checked })} />
+                Déroulé en un seul programme · une ligne par diapo
               </label>
               <button className="accent" disabled={!date} onClick={plan}>
                 Préparer et mémoriser

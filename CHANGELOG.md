@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 0.6.2 — Missions, déroulé du sabbat et télécommande
+
+- Correction du contrôle de taille qui pouvait supprimer un fichier missionnaire complet. La progression est visible sous la publication. L’AppImage utilise aussi les certificats du système.
+- Le déroulé du sabbat tient dans un seul élément modifiable. Cliquez sur une ligne pour projeter son titre. Les notes de régie restent privées.
+- La fenêtre de projection prépare la lecture vidéo avant d’afficher le fond sous Linux. Les transitions évitent de relancer une vidéo sortante.
+- Un QR facilite la connexion au Wi-Fi temporaire. Le code de session comporte deux mots bibliques et trois chiffres. Autorisez chaque téléphone sur le PC.
+- Pour piloter la projection directement dans Adventools, installez la version 1.3.14 puis ouvrez **Outils → MyProjector → Télécommande**. Voir le [guide de préparation](docs/EVENEMENTS.md).
+
 ## 0.6.1 — Corrections de projection et préparation des conférences
 
 - Retrouvez les playbacks des cantiques, les repères de synchronisation et les images des thèmes.

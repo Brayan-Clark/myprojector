@@ -8,6 +8,7 @@ import {
   schedule,
   hhmm,
 } from "./events";
+import { getSlides } from "./slides";
 import { templateItems, findTemplate } from "./serviceTemplates";
 import { assembleSabbathPlan } from "./sabbathPlan";
 import { arrange } from "./preparation";
@@ -115,4 +116,13 @@ it("ne partage les repères qu’avec la même piste et un minutage valide", () 
   expect(() =>
     readCues(JSON.stringify({ ...file, times: [2, 1] }), target),
   ).toThrow();
+});
+
+it("regroupe le déroulé en titres projetables sans les notes de régie", () => {
+  const plan = assembleSabbathPlan("2026-12-26", {}, "conference", false, true);
+  expect(plan.items).toHaveLength(1);
+  const item = plan.items[0];
+  expect(item.operatorNote).toBeTruthy();
+  expect(getSlides(item)).toEqual(findTemplate("conference")!.steps.map(s => s.title));
+  expect(getSlides({...item, lyrics: "  Hira\r\n\n Toriteny  "})).toEqual(["Hira","Toriteny"]);
 });

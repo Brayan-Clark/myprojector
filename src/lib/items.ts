@@ -85,6 +85,7 @@ export interface SongItem extends BaseItem {
 
 /** Texte libre saisi par l'opérateur (« Programme libre »). */
 export interface CustomItem extends BaseItem {
+  program?: boolean;
   type: "custom";
   lyrics: string;
 }

@@ -15,17 +15,37 @@ struct Session {
 
 static ACTIVE: Mutex<Option<Session>> = Mutex::new(None);
 
+// 64 mots sans accents, saisissables sur les claviers du téléphone.
+const WORDS: [&str; 64] = [
+    "abel", "adam", "amos", "anne", "arche", "asa", "boaz", "cana", "dan", "david", "eden", "elie",
+    "enoc", "esra", "ester", "eva", "gad", "grace", "isaac", "jacob", "jean", "job", "joel",
+    "jonas", "jude", "lea", "levi", "lot", "luc", "lydie", "marc", "marie", "marthe", "mika",
+    "moise", "noe", "orpa", "paix", "paul", "pierre", "rahab", "ruth", "sara", "saul", "silas",
+    "sion", "simon", "tite", "zara", "zion", "aaron", "asaf", "bible", "caleb", "daniel", "espoir",
+    "foi", "gloire", "joie", "manne", "naomi", "rose", "sel", "vie",
+];
+
+pub fn pairing_code() -> Result<String, String> {
+    let n = getrandom::u64().map_err(|e| e.to_string())?;
+    Ok(format!(
+        "{}-{}-{:03}",
+        WORDS[(n & 63) as usize],
+        WORDS[((n >> 6) & 63) as usize],
+        (n >> 12) % 1000
+    ))
+}
+
 fn credentials() -> Result<Info, String> {
-    let mut bytes = [0u8; 20];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    let alphabet = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let key: String = bytes
-        .iter()
-        .map(|n| alphabet[(n & 31) as usize] as char)
+    let n = getrandom::u64().map_err(|e| e.to_string())?;
+    let words: Vec<_> = (0..6)
+        .map(|i| WORDS[((n >> (6 * i)) & 63) as usize])
         .collect();
     Ok(Info {
-        ssid: format!("MyProjector-{}", &key[..4]),
-        password: key[4..].into(),
+        ssid: format!(
+            "MyProjector-{:04X}",
+            getrandom::u64().map_err(|e| e.to_string())? & 65535
+        ),
+        password: format!("{}-{:04}", words.join("-"), (n >> 36) % 10000),
     })
 }
 
@@ -300,7 +320,9 @@ mod tests {
     #[test]
     fn unique_wifi_keys() {
         let info = super::credentials().unwrap();
-        assert_eq!(info.password.len(), 16);
+        assert!((8..=63).contains(&info.password.len()));
+        assert_eq!(info.password.split('-').count(), 7);
+        assert_eq!(super::pairing_code().unwrap().split('-').count(), 3);
         assert_ne!(info.password, super::credentials().unwrap().password);
         assert!(info.ssid.starts_with("MyProjector-"));
     }

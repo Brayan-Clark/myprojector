@@ -77,7 +77,7 @@ try {
   const errors = [];
   const modules = new Set();
   let message = null;
-  let requests = 0;
+  let requests = 0, authorized = false;
   page.on("pageerror", (e) => {
     errors.push(e.message);
     console.error(e.message);
@@ -89,10 +89,12 @@ try {
         path: "src-tauri/src/remote.html",
         contentType: "text/html",
       });
+    if (url.pathname === "/state" && !authorized)
+      return route.fulfill({status: 202, json: {}});
     if (url.pathname === "/state")
       return route.fulfill({ json: { role: "operator", agenda: [] } });
     if (url.pathname === "/message") {
-      assert.equal(route.request().headers()["x-projector-code"], "123456");
+      assert.equal(route.request().headers()["x-projector-code"], "rutheden007");
       message = JSON.parse(route.request().postData());
       return route.fulfill({ body: "ok" });
     }
@@ -132,6 +134,7 @@ try {
             segments: [
               {
                 title: "Tantara",
+                video: [{ title: "Horonan-tsary", src: "https://sabbath-school-resources-assets.adventech.io/mg/movie.mp4" }],
                 blocks: [{ type: "paragraph", markdown: "Vaovao" }],
               },
             ],
@@ -175,6 +178,8 @@ try {
         if (cmd.includes("dialog|open")) return "/fixture/Conference.pptx";
         if (cmd.includes("dialog|message")) return "Ok";
         switch (cmd) {
+          case "set_remote_state": window.remoteState = JSON.parse(args.state); return;
+          case "mission_video": return "/fixture/media/movie.mp4";
           case "office_status":
             return { available: true };
           case "convert_office_to_pdf":
@@ -264,10 +269,15 @@ try {
   await button("Déverrouiller l’agenda", hub);
   assert(![...modules].some((s) => /\/(Mission|Poster|Offline)\.tsx$/.test(s)));
   assert.equal(requests, 0);
+  await button("Programme", hub);
+  await button("Un programme par lignes", hub);
   await button("Mission", hub);
   await hub.getByText("Vaovao misionera", { exact: false }).first().click();
   await button("Consulter la publication", hub);
-  await hub.locator("summary").first().click();
+  await hub.getByText("Horonan-tsary", {exact:false}).first().click();
+  await button("Télécharger et ajouter à l’agenda", hub);
+  await hub.getByText("Ajouté à l’agenda · Horonan-tsary").waitFor();
+  await hub.locator("summary").filter({ hasText: "Tantara" }).click();
   await button("Ajouter les diapositives", hub);
   await button("Fermer ×", hub);
   await page.getByTitle("Ajouter à l’agenda").click();
@@ -279,6 +289,7 @@ try {
   );
   const agenda = await items();
   assert.equal(agenda[0].speaker, "Rakoto");
+  assert(agenda.some(x => x.type === "video" && x.lyrics === "/fixture/media/movie.mp4"));
   assert(
     agenda.some((x) => x.title === "Tantara" && x.lyrics.includes("Vaovao")),
   );
@@ -287,12 +298,19 @@ try {
       (x) => x.type === "document" && x.slideVideos?.[0]?.slide === 2,
     ),
   );
+  const program = agenda.find(x => x.program);
+  assert(program.lyrics.split("\n").length > 1);
+  await page.getByText(program.title, {exact:true}).last().click();
+  await page.getByRole("button", { name: "02 " + program.lyrics.split("\n")[1] }).click();
+  await page.waitForFunction(title => window.remoteState?.current === title,program.lyrics.split("\n")[1]);
   const draft = "Jao. 3:16\nFitiavana\n---\nHira\nFiverenana";
   await page.goto(
     origin + "remote-simulator#adventools=" + encodeURIComponent(draft),
   );
-  await page.locator("#code").fill("123456");
+  await page.locator("#code").fill("Ruth Eden-007");
   await page.locator("#join").click();
+  await page.getByText("Demande reçue.", {exact:false}).waitFor();
+  authorized = true;
   await page.locator("#note").waitFor();
   assert(!page.url().includes("#"));
   assert.equal(await page.locator("#note").inputValue(), draft);
@@ -301,6 +319,13 @@ try {
   await page.getByText("Envoyé à la régie").waitFor();
   assert.equal(message, draft);
   console.log("✓ Modules à la demande et réception du programme Adventools");
+  await page.evaluate(() => { localStorage.live_bg = location.origin + "/scripts/fixtures/fond.webm"; });
+  await page.goto(origin + "?live=true", {timeout:60000});
+  await page.waitForFunction(() => {
+    const v = document.querySelector("video");
+    return v && v.currentTime > 0 && !v.paused && v.muted && v.loop;
+  });
+  console.log("✓ Fond vidéo démarré sans clic");
   assert.deepEqual(errors, []);
   console.log(
     "✓ Conférence, horaires, mission en malgache et import PowerPoint simulé",

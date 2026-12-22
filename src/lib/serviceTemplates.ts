@@ -466,6 +466,16 @@ export function formatDuration(minutes: number): string {
   return m === 0 ? `${h} h` : `${h} h ${String(m).padStart(2, "0")}`;
 }
 
+/** Une ligne par diapo. Seuls les intitulés sont publics. */
+export function programItem(template: ServiceTemplate): PlaylistItem {
+  return {
+    id: newItemId(), type: "custom", program: true, number: "☷",
+    title: template.label, minutes: totalMinutes(template),
+    lyrics: template.steps.map(s => s.title.replace(/[\r\n]+/g, " ").trim()).join("\n"),
+    operatorNote: template.steps.filter(s => s.note).map(s => s.title + " · " + s.note).join("\n"),
+  };
+}
+
 /**
  * Construit les éléments d'agenda d'un modèle.
  *

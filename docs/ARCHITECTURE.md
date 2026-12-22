@@ -361,7 +361,7 @@ en évidence.
 
 Désactivée par défaut. Une fois activée (Bibliothèque → Télécommande), un
 serveur écoute sur `0.0.0.0:11224` et sert une page mobile autonome. L'accès est
-protégé par un **code à 6 chiffres** régénéré à chaque activation, puis par une validation individuelle sur le PC. Les commandes sont filtrées côté Rust selon le rôle. Le [guide de préparation](PREPARATION.md) décrit les rôles et la configuration HTTPS facultative.
+protégé par un **code de session** régénéré à chaque activation, puis par une validation individuelle sur le PC. Les commandes sont filtrées côté Rust selon le rôle. Le [guide de préparation](PREPARATION.md) décrit les rôles et la configuration HTTPS facultative.
 
 Le Bluetooth n'est pas utilisé : il n'existe pas de canal Bluetooth accessible
 depuis un webview, et le Wi-Fi local couvre le besoin sans appairage.

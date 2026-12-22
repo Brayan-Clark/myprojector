@@ -117,8 +117,8 @@
       input {
         width: 100%;
         text-align: center;
-        font-size: 27px;
-        letter-spacing: 0.28em;
+        font-size: 20px;
+        letter-spacing: 0.04em;
         border-radius: 12px;
         padding: 13px 4px 13px 0.28em;
         background: #131725;
@@ -298,19 +298,18 @@
     <p id="msg" role="status"></p>
     <form id="pairing">
       <div class="eyebrow">Connexion</div>
-      <h1><label for="code">Code à six chiffres</label></h1>
+      <h1><label for="code">Code de session</label></h1>
       <p>
         Sur l’ordinateur, ouvrez Bibliothèque → Télécommande et entrez ici le
-        code affiché.
+        code de session affiché. Le mot de passe Wi-Fi sert uniquement à rejoindre le réseau.
       </p>
       <input
         id="code"
-        type="password"
-        inputmode="numeric"
+        type="text"
+        autocapitalize="none" spellcheck="false"
         autocomplete="off"
-        maxlength="6"
-        pattern="[0-9]{6}"
-        placeholder="••••••"
+        maxlength="40"
+        placeholder="Ex. ruth-eden-007"
         required
       />
       <button class="primary" id="join">Demander l’accès</button>
@@ -409,12 +408,15 @@
           el(id).textContent = "";
         el("msg").textContent = message;
       }
-      function request(path, method) {
-        return fetch(path, {
+      async function request(path, method) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 7000);
+        try { return await fetch(path, {
+          signal: controller.signal,
           method,
           headers: { "X-Projector-Code": code, "X-Projector-Device": token },
           cache: "no-store",
-        });
+        }); } finally { clearTimeout(timeout); }
       }
       function show(state) {
         el("pairing").hidden = true;
@@ -459,8 +461,10 @@
           });
         }
       }
+      let polling = false;
       async function poll() {
-        if (!code) return;
+        if (!code || polling) return;
+        polling = true;
         const id = ++latest,
           attempt = generation;
         try {
@@ -468,7 +472,7 @@
           if (id !== latest || attempt !== generation) return;
           if (response.status === 202) {
             el("msg").textContent =
-              "Choisissez le rôle de cet appareil sur l’ordinateur.";
+              "Demande reçue. Sur le PC, choisissez le rôle de ce téléphone à l’étape 3.";
             return;
           }
           if (response.status === 403) {
@@ -483,8 +487,8 @@
         } catch {
           if (attempt === generation)
             el("msg").textContent =
-              "Connexion interrompue. Nouvelle tentative en cours…";
-        }
+              "Connexion interrompue. Restez sur le Wi-Fi de la régie. Nouvelle tentative en cours…";
+        } finally { polling = false; }
       }
       el("pairing").onsubmit = (event) => {
         event.preventDefault();
@@ -492,7 +496,13 @@
           reset("");
           return;
         }
-        code = el("code").value;
+        const input = el("code").value.trim().toLowerCase().replace(/[\s-]/g, "");
+        if (!/^(?:[a-z]{4,16}\d{3}|\d{6})$/.test(input)) {
+          el("msg").textContent = "Entrez le code de session du PC, par exemple ruth-eden-007.";
+          return;
+        }
+        code = input;
+        el("msg").textContent = "Demande envoyée au PC…";
         el("code").disabled = true;
         el("join").textContent = "Annuler la demande";
         poll();

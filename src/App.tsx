@@ -501,7 +501,7 @@ function Controller() {
       const { availableMonitors } = await import('@tauri-apps/api/window');
       const monitors = await availableMonitors();
       let opts: any = {
-        url: '/?live=true',
+        url: /Linux/i.test(navigator.platform) ? '/?live=true&prime=1' : '/?live=true',
         title: 'Live',
         fullscreen: true,
         decorations: false,
@@ -519,25 +519,6 @@ function Controller() {
       const w = new WebviewWindow('live', opts);
 
       setIsLiveActive(true);
-
-      // Lecture automatique du fond vidéo.
-      //
-      // WebKitGTK fige la politique média à la création du document. La
-      // fenêtre principale la reçoit dans `setup()`, avant son premier
-      // chargement — ses vidéos démarrent seules. Celle-ci est créée plus
-      // tard : son premier document naît sans la politique, d'où le bouton
-      // « play » au milieu du fond.
-      //
-      // On la pose donc puis on recharge : le SECOND document l'a. Le
-      // rechargement se produit sur un écran encore noir, avant tout contenu.
-      //
-      // Tout échec ici est sans gravité : la projection fonctionne, seul le
-      // démarrage automatique du fond vidéo serait perdu.
-      setTimeout(() => {
-        invoke('prime_live_webview').catch((e) =>
-          console.warn('Lecture automatique du fond non préparée:', e)
-        );
-      }, 600);
 
       // Listen to window destruction to reset state instantly
       w.once('tauri://destroyed', () => {

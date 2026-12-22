@@ -48,7 +48,7 @@ La fenêtre principale conserve l’agenda et propose une reprise pendant douze 
 
 ## Télécommande
 
-Activer la télécommande depuis la bibliothèque. Scanner le QR de l’adresse correspondant au réseau du téléphone, puis entrer le code à six chiffres et toucher **Demander l’accès**. Comparer les huit caractères affichés sur le téléphone à ceux de la demande sur le PC avant de choisir un rôle. Le code secret ne figure pas dans le QR.
+Activer la télécommande depuis la bibliothèque. Scanner le QR de l’adresse correspondant au réseau du téléphone, puis entrer le code de session (deux mots bibliques et trois chiffres) et toucher **Demander l’accès**. Comparer les huit caractères affichés sur le téléphone à ceux de la demande sur le PC avant de choisir un rôle. Le code secret ne figure pas dans le QR.
 
 | Rôle | Actions |
 | --- | --- |

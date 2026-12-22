@@ -469,7 +469,7 @@ export function LeftSidebar({ controls, themeFor, lite, setLite, slideSplit, obs
     const duration = formatDuration(totalMinutes(template));
     setAgendaNotice({
       kind: 'ok',
-      text: `« ${template.label} » ajouté — ${items.length} étapes`
+      text: `« ${template.label} » ajouté — ${template.steps.length} étapes`
         + (duration ? ` · environ ${duration}` : '') + '.',
     });
     setShowTemplates(false);
@@ -498,7 +498,7 @@ export function LeftSidebar({ controls, themeFor, lite, setLite, slideSplit, obs
       const plan = await buildSabbathPlan({ lang,...JSON.parse(localStorage.eventPrefs||"{}") });
 
       const apply = () => {
-        setPlaylist([...playlist, ...plan.items]);
+        setPlaylist((old: any[]) => [...old, ...plan.items]);
         const lines = [
           `Sabbath du ${describeSabbath(plan.date)} — ${plan.items.length} élément(s).`,
           ...plan.included.map((i) => `• ${i}`),

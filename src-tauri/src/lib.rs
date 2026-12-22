@@ -1788,8 +1788,8 @@ fn storage_report(app_handle: tauri::AppHandle) -> Result<StorageReport, String>
 // sert AUCUN fichier — uniquement une petite page de commande et quatre ordres.
 // Le serveur de fichiers, lui, reste strictement sur 127.0.0.1.
 //
-// Il est éteint par défaut : c'est l'utilisateur qui l'allume, et un code à
-// 6 chiffres affiché dans l'application est exigé à chaque commande.
+// Il est éteint par défaut : c'est l'utilisateur qui l'allume, et un code de
+// session affiché dans l'application est exigé à chaque commande.
 
 const REMOTE_PORT: u16 = 11224;
 
@@ -1820,13 +1820,6 @@ fn set_remote_state(state: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Code d'appairage à 6 chiffres, tiré de la source aléatoire du système.
-fn generate_code() -> Result<String, String> {
-    let mut bytes = [0u8; 4];
-    getrandom::fill(&mut bytes).map_err(|e| e.to_string())?;
-    Ok(format!("{:06}", u32::from_le_bytes(bytes) % 1_000_000))
-}
-
 /// Inclut aussi les interfaces virtuelles Wi-Fi Direct sous Windows.
 fn local_addresses() -> Vec<String> {
     let mut addresses = Vec::new();
@@ -1854,7 +1847,13 @@ impl PairingAttempts {
     fn check(&mut self, given: &str, expected: &str) -> bool {
         self.failures.retain(|at| at.elapsed().as_secs() < 60);
         if self.failures.len() >= 10 { return false; }
-        if given == expected { return true; }
+        if !expected.is_empty() && given.len() <= 48 && given.bytes()
+            .filter(|b| !matches!(b, b' ' | b'-'))
+            .map(|b| b.to_ascii_lowercase())
+            .eq(expected.bytes().filter(|b| *b != b'-'))
+        {
+            return true;
+        }
         self.failures.push(std::time::Instant::now());
         false
     }
@@ -1865,6 +1864,7 @@ impl PairingAttempts {
 fn pairing_limit_expires() {
     let mut attempts = PairingAttempts::default();
     assert!(attempts.check("123456", "123456"));
+    assert!(attempts.check("Ruth Eden 007", "ruth-eden-007"));
     for _ in 0..10 { assert!(!attempts.check("000000", "123456")); }
     assert!(!attempts.check("123456", "123456"));
     attempts.failures.iter_mut().for_each(|t| *t -= std::time::Duration::from_secs(61));
@@ -1924,7 +1924,7 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let tls = remote::tls()?;
     remote::clear();
-    let code = generate_code()?;
+    let code = hotspot::pairing_code()?;
     if let Ok(mut c) = remote_code_slot().lock() {
         *c = code.clone();
     }
@@ -3779,7 +3779,7 @@ pub fn run() {
             youtube::download_youtube,
             events::daily_verse,
             events::adventech_catalog, events::backup_library,
-            events::mission_size, events::mission_video, events::duplicate_media, events::save_poster,
+            events::mission_video, events::duplicate_media, events::save_poster,
             youtube::agenda_video,
             import_media,
             delete_media,
