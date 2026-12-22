@@ -329,6 +329,12 @@
         <button data-command="prev">← Précédent</button>
         <button class="primary" data-command="next">Suivant →</button>
       </div>
+      <details id="inbox" hidden>
+        <summary>Envoyer à la régie</summary>
+        <p>Collez une lecture Adventools, une question ou un plan. Séparez les parties par une ligne ---.</p>
+        <textarea id="note" rows="5" maxlength="7500" style="width:100%"></textarea>
+        <button id="send">Envoyer à l’opérateur</button><span id="receipt"></span>
+      </details>
       <details id="program">
         <summary id="summary">Agenda</summary>
         <div id="agenda"></div>
@@ -359,6 +365,11 @@
     </main>
     <script>
       const el = (id) => document.getElementById(id);
+      if(location.hash.startsWith("#adventools=")){
+        const draft=location.hash.slice("#adventools=".length);
+        history.replaceState(null,"",location.pathname);
+        try {const text=decodeURIComponent(draft);if(text.length<=7500){el("note").value=text;el("inbox").open=true;}} catch {}
+      }
       const roles = {
         reader: "Lecture seule",
         speaker: "Prédicateur",
@@ -410,6 +421,7 @@
         el("connected").hidden = false;
         el("msg").textContent = "";
         el("role").textContent = roles[state.role];
+        el("inbox").hidden = state.role === "reader";
         el("navigation").hidden = state.role === "reader";
         el("operator").hidden = state.role !== "operator";
         el("status").className = state.live ? "live" : "";
@@ -484,6 +496,17 @@
         el("code").disabled = true;
         el("join").textContent = "Annuler la demande";
         poll();
+      };
+      el("send").onclick = async () => {
+        const text = el("note").value.trim();
+        if (!text) return;
+        el("send").disabled = true;
+        try {
+          const res = await fetch("/message", {method:"POST", headers:{"Content-Type":"application/json","X-Projector-Code":code,"X-Projector-Device":token},body:JSON.stringify(text)});
+          el("receipt").textContent = res.ok ? "Envoyé à la régie" : "Envoi refusé";
+          if(res.ok)el("note").value="";
+        } catch {el("receipt").textContent = "Connexion interrompue"}
+        finally {el("send").disabled=false}
       };
       el("connected").onclick = async (event) => {
         const action = event.target.closest("[data-command]")?.dataset.command;

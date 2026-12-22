@@ -10,9 +10,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { cleanUrl } from '../lib/media';
 import { PdfViewer } from './lazy';
 export function MiddleEditor({
-  activeSong, onSave, pdfWidth, setPdfWidth, pdfHeight, setPdfHeight, onProjectPage
+  sync, activeSong, onSave, onChoosePlayback, pdfWidth, setPdfWidth, pdfHeight, setPdfHeight, onProjectPage
 }: {
-  activeSong: any, onSave: (s:any) => void,
+  sync: import('./AudioPlayer').PlaybackSync, activeSong: any, onChoosePlayback: (filename: string) => void, onSave: (s:any) => void,
   pdfWidth: number, setPdfWidth: (v: number) => void,
   pdfHeight: number, setPdfHeight: (v: number) => void,
   onProjectPage: (page: number) => void
@@ -72,6 +72,7 @@ export function MiddleEditor({
   }, [activeSong?.id, activeSong?.lyrics]);
 
   const handleSave = async () => {
+    if(sync.locked)return;
     if (!activeSong) return;
     setIsSaving(true);
     try {
@@ -145,7 +146,7 @@ export function MiddleEditor({
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#36393f]">
       {/* En-tête Editeur */}
-      <div className="h-10 bg-[#2f3136] flex items-center px-4 border-b border-[#202225] gap-4 flex-shrink-0">
+      <div className="min-h-10 bg-[#2f3136] flex flex-wrap items-center px-3 py-1 border-b border-[#202225] gap-2 flex-shrink-0">
         <div className="flex items-center gap-2 text-[#5865f2] font-semibold text-sm">
            <FileText size={16} /> Paroles
         </div>
@@ -178,7 +179,7 @@ export function MiddleEditor({
 
         {/* Audio associé : playback d'un cantique ou chapitre de la Bible
             malgache. N'apparaît que si l'élément en a un. */}
-        <AudioPlayer song={activeSong} />
+        <AudioPlayer sync={sync} song={activeSong} onChoose={onChoosePlayback} />
         <div className="ml-auto flex items-center gap-3">
            {!isEditing && activeSong?.type === 'document' && (
               <div className="flex items-center gap-3 bg-[#202225] px-2 py-0.5 rounded border border-[#18191c]">
@@ -212,7 +213,7 @@ export function MiddleEditor({
                  }`}
                  title="Sauvegarder les modifications (Ctrl+S)"
                  onClick={handleSave}
-                 disabled={isSaving}
+                 disabled={isSaving||sync.locked}
               >
                  <Save size={14} /> {isSaving ? "Doc..." : "Sauver"}
               </button>

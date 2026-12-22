@@ -1,3 +1,4 @@
+import { trackForSong } from "./audioTrack";
 import type { PlaylistItem } from "./items";
 import { getSlides, type SplitOptions } from "./slides";
 
@@ -54,7 +55,12 @@ export function arrange(
     sequence.some((i) => !Number.isInteger(i) || !slides[i])
   )
     throw new Error("Sélectionnez des strophes valides.");
+  const ref = trackForSong(item);
   return {
+    ...(ref?.hymnNumber ? { accompaniment: {
+      collection: ref.collection, number: ref.hymnNumber,
+      filename: "playbackFile" in item ? item.playbackFile : undefined,
+    }, number: ref.hymnNumber } : {}),
     id,
     title: item.title + " · Louange",
     type: "custom",

@@ -1,3 +1,5 @@
+import {trackForSong} from "./lib/audioTrack";
+import { conferenceNotes } from "./lib/events";
 import { onlineBackup } from "./lib/onlineVideo";
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -81,12 +83,55 @@ function App() {
 }
 
 function Controller() {
-  const [lite, setLite] = useState(() => localStorage.getItem('lite') === '1');
+  const [lite, setLite] = useState(() => localStorage.quality==="auto" || !localStorage.lite ? navigator.hardwareConcurrency<=4 : localStorage.lite==="1");
+  const [missingDrive,driveWarning]=useState(false);
   const [saveError, setSaveError] = useState('');
   useEffect(() => { localStorage.setItem('lite', lite ? '1' : '0'); }, [lite]);
   const [songs, setSongs] = useState<SongItem[]>([]);
-  const [playlist, setPlaylist] = useState<PlaylistItem[]>(() => readSavedPlaylist());
+  const [playlist, commit] = useState<PlaylistItem[]>(() => readSavedPlaylist());
+  const [locked,lock]=useState(false);
+  const [rehearsal,rehearse]=useState(false);
+  const [inbox,receive]=useState<string[]>([]);
+  const past=useRef<PlaylistItem[][]>([]),future=useRef<PlaylistItem[][]>([]);
+  const currentList=useRef(playlist);
+  const setPlaylist:React.Dispatch<React.SetStateAction<PlaylistItem[]>> = action=>{
+    if(locked){setSaveError("Agenda verrouillé · ouvrez Agenda → Régie pour le modifier.");return}
+    const rows=currentList.current;
+    const next=typeof action==="function"? action(rows):action;
+    if(next===rows || next.length===rows.length&&next.every((r,i)=>r===rows[i]))return;
+    const retained=new Set(next.map(r=>r.lyrics));
+    const snapshot=rows.map(r=>retained.has(r.lyrics)?r:onlineBackup(r)) as PlaylistItem[];
+    if(rows.some(r=>r.type==="video"&&!retained.has(r.lyrics))){
+      past.current=past.current.map(a=>a.map(r=>retained.has(r.lyrics)?r:onlineBackup(r)) as PlaylistItem[]);
+    }
+    past.current=[...past.current.slice(-19),snapshot];
+    future.current=[];
+    currentList.current=next;
+    const selectedIndex=rows.indexOf(activeSong);
+    if(selectedIndex>=0&&next[selectedIndex]?.id===activeSong.id&&next[selectedIndex]!==activeSong){
+      setActiveSong(next[selectedIndex]);
+    }
+    commit(next);
+  };
+  function travel(back:boolean){
+    if(locked)return;
+    const [from,to]=back?[past,future]:[future,past];
+    const rows=from.current.pop();
+    if(!rows)return;
+    to.current.push(currentList.current);
+    currentList.current=rows;
+    commit(rows);
+    setActiveSong(null);
+  }
+  useEffect(()=>{
+    const listener=import("@tauri-apps/api/event").then(m=>m.listen<string>("phone_message",e=>receive(prev=>[...prev.slice(-9),e.payload])));
+    return ()=>{listener.then(off=>off())}
+  },[]);
   const [activeSong, setActiveSong] = useState<any>(null);
+  const [autoTrack,autoplay]=useState<PlaylistItem|null>(null);
+  const position=playlist.indexOf(activeSong);
+  const nextSong=position<0?undefined:playlist[position+1];
+  useEffect(()=>{if(autoTrack&&activeSong!==autoTrack)autoplay(null)},[activeSong,autoTrack]);
   const [activeVerseIdx, setActiveVerseIdx] = useState<number>(-1);
   const [projectedSong, setProjectedSong] = useState<any>(null);
   const [projectedVerseIdx, setProjectedVerseIdx] = useState<number>(-1);
@@ -188,8 +233,23 @@ function Controller() {
 
   // Store app data path in localStorage so LiveView and other windows can use it
   useEffect(() => {
-    invoke<string>('get_app_data_path').then(path => {
-      localStorage.setItem('appDataPath', path);
+    invoke<{path:string;missing:boolean}>("storage_location").then(info=>{
+      if(!info.path)return;
+      driveWarning(info.missing);
+      const path=info.path;
+      const previous=localStorage.getItem("appDataPath");
+      if(previous&&previous!==path&&!info.missing){
+        for(const key of ["currentPlaylist","appSettings","appSpecificSettings","appThemes","churchProfiles"]){
+          const raw=localStorage.getItem(key);
+          if(!raw)continue;
+          const prefix=JSON.stringify(previous).slice(0,-1);
+          const next=raw.split(prefix+"/").join(JSON.stringify(path).slice(0,-1)+"/").split(prefix+"\\\\").join(JSON.stringify(path).slice(0,-1)+"\\\\");
+          if(next!==raw)localStorage.setItem(key,next)
+        }
+        localStorage.setItem("appDataPath",path);
+        location.reload();return;
+      }
+      if(!info.missing)localStorage.setItem("appDataPath",path);
     }).catch(console.error);
     // Port réellement retenu par le serveur média : il peut différer de 11223
     // si ce dernier était occupé. Sans cette lecture, tous les médias locaux
@@ -198,11 +258,11 @@ function Controller() {
       localStorage.setItem('mediaPort', String(port));
     }).catch(console.error);
 
-    // Les visionneuses Markdown et PDF sont chargées maintenant, pendant que
-    // l'opérateur prépare sa séance — et non au moment de projeter, où une
-    // attente serait visible par l'assemblée. Voir `components/lazy.tsx`.
-    preloadHeavyViews();
   }, []);
+  const needsMarkdown=playlist.some(item=>item.type==="markdown");
+  const needsPdf=playlist.some(item=>item.type==="document"&&/\.pdf$/i.test(item.lyrics));
+  useEffect(()=>{if(needsMarkdown||needsPdf)preloadHeavyViews(needsMarkdown,needsPdf)},[needsMarkdown,needsPdf]);
+
 
   useEffect(() => {
     localStorage.setItem('favoriteDbs', JSON.stringify(favoriteDbs));
@@ -318,11 +378,20 @@ function Controller() {
     return () => { cancelled = true; cancelAnimationFrame(handle); };
   }, []);
 
+  useEffect(()=>{
+    const home=()=>{
+      window.dispatchEvent(new Event("manual-slide"));
+      setIsBaseScreenProjected(true);
+    }
+    window.addEventListener("rescue-screen",home);
+    return ()=>window.removeEventListener("rescue-screen",home)
+  },[]);
   // Global Shortcuts
   useEffect(() => {
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
       if (e.altKey && e.key.toLowerCase() === 'b') {
         e.preventDefault();
+        window.dispatchEvent(new Event("manual-slide"));
         setIsBaseScreenProjected(prev => !prev);
       }
       if (e.altKey && e.key.toLowerCase() === 'p') {
@@ -402,13 +471,22 @@ function Controller() {
     };
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [playlist, isLiveActive, isContentHidden]);
+  }, [playlist, isLiveActive, isContentHidden,rehearsal]);
 
+  useEffect(()=>{
+    if(!isLiveActive)return;
+    const un=import("@tauri-apps/api/window").then(({getCurrentWindow})=>getCurrentWindow().onCloseRequested(async e=>{
+      if(!await (await import("@tauri-apps/plugin-dialog")).confirm("Fermer MyProjector pendant la projection ?"))e.preventDefault()
+    }));
+    return ()=>{un.then(f=>f())}
+  },[isLiveActive]);
   const handleLiveToggle = async () => {
+    if(rehearsal){setSaveError("Quittez la répétition dans Agenda → Régie pour diffuser.");return}
     const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow');
     let existing = await WebviewWindow.getByLabel('live');
 
     if (existing) {
+      if(!await (await import("@tauri-apps/plugin-dialog")).confirm("Arrêter la projection en direct ?"))return;
       try {
         await existing.close();
       } catch (e) {
@@ -505,12 +583,12 @@ function Controller() {
   const baseHeader = { ...DEFAULT_HEADER, ...legacyHeader };
 
   const defaultStyles: any = {
-    chant: { textSettings: { ...defaultTextSettings }, bgImage: "/backgrounds/sunset.jpg", bgFilters: { ...DEFAULT_BG_FILTERS }, header: { ...baseHeader }, transition: { ...DEFAULT_TRANSITION }, parallel: { ...DEFAULT_PARALLEL } },
-    hymnes: { textSettings: { ...defaultTextSettings }, bgImage: "/backgrounds/sunset.jpg", bgFilters: { ...DEFAULT_BG_FILTERS }, header: { ...baseHeader }, transition: { ...DEFAULT_TRANSITION }, parallel: { ...DEFAULT_PARALLEL } },
+    chant: { textSettings: { ...defaultTextSettings }, bgImage: "/backgrounds/sunset.png", bgFilters: { ...DEFAULT_BG_FILTERS }, header: { ...baseHeader }, transition: { ...DEFAULT_TRANSITION }, parallel: { ...DEFAULT_PARALLEL } },
+    hymnes: { textSettings: { ...defaultTextSettings }, bgImage: "/backgrounds/sunset.png", bgFilters: { ...DEFAULT_BG_FILTERS }, header: { ...baseHeader }, transition: { ...DEFAULT_TRANSITION }, parallel: { ...DEFAULT_PARALLEL } },
     // Un verset projeté a besoin de sa référence : c'est elle qui permet à
     // l'assemblée de suivre dans sa propre bible.
     bible: { textSettings: { ...defaultTextSettings, align: 'left' }, bgImage: "/backgrounds/tree.png", bgFilters: { ...DEFAULT_BG_FILTERS }, header: { ...baseHeader, content: 'ref' }, transition: { ...DEFAULT_TRANSITION }, parallel: { ...DEFAULT_PARALLEL } },
-    agenda: { textSettings: { ...defaultTextSettings }, bgImage: "/backgrounds/sunset.jpg", bgFilters: { ...DEFAULT_BG_FILTERS }, header: { ...baseHeader }, transition: { ...DEFAULT_TRANSITION }, parallel: { ...DEFAULT_PARALLEL } },
+    agenda: { textSettings: { ...defaultTextSettings }, bgImage: "/backgrounds/sunset.png", bgFilters: { ...DEFAULT_BG_FILTERS }, header: { ...baseHeader }, transition: { ...DEFAULT_TRANSITION }, parallel: { ...DEFAULT_PARALLEL } },
   };
 
   const [settingsByCategory, setSettingsByCategory] = useState(() => {
@@ -650,6 +728,13 @@ function Controller() {
     if (lite || !projectedSong || isBaseScreenProjected) return;
     const pos = playlist.findIndex(item => item.id === projectedSong.id);
     const next = pos < 0 ? undefined : playlist[pos + 1];
+    if (next?.type === "video" && localStorage.quality==="high") {
+      const src=cleanUrl(next.lyrics);
+      if(!src?.startsWith("http://127.0.0.1:"))return;
+      const el=document.createElement("video");
+      el.preload="metadata";el.src=src;
+      return ()=>{el.removeAttribute("src");el.load()}
+    }
     if (next?.type !== 'image') return;
     const url = cleanUrl(next.lyrics);
     if (!url?.startsWith('http://127.0.0.1:')) return;
@@ -784,16 +869,20 @@ function Controller() {
 
   // ROBUST SYNC: Ensures LiveView always matches the Controller
   const sentSettings = useRef(new Map<string,string>());
+  function persistLive(key:string,value:string){
+    try{if(localStorage.getItem(key)!==String(value))localStorage.setItem(key,value)}
+    catch{setSaveError("Réglages de reprise non enregistrés. Vérifiez le stockage.")}
+  }
   const sync = async (force = false) => {
-    localStorage.setItem('live_style', JSON.stringify(computedLiveSettings.textSettings));
-    localStorage.setItem('live_bg', computedLiveSettings.bgImage);
+    persistLive('live_style', JSON.stringify(computedLiveSettings.textSettings));
+    persistLive('live_bg', computedLiveSettings.bgImage);
     // Écrit AVANT le test `isLiveActive`, comme le style : la fenêtre de
     // projection lit ces clés à son ouverture, avant de recevoir le premier
     // évènement. Sans ça le fond s'affichait une fraction de seconde sans son
     // traitement, puis sautait.
-    localStorage.setItem('live_bg_filters', JSON.stringify(computedLiveSettings.bgFilters));
-    localStorage.setItem('live_header', JSON.stringify(computedLiveSettings.header));
-    localStorage.setItem('live_transition', JSON.stringify(computedLiveSettings.transition));
+    persistLive('live_bg_filters', JSON.stringify(computedLiveSettings.bgFilters));
+    persistLive('live_header', JSON.stringify(computedLiveSettings.header));
+    persistLive('live_transition', JSON.stringify(computedLiveSettings.transition));
 
     // On ne sort plus tôt quand la projection est fermée : l'écran retour peut
     // servir seul, en répétition, sans rien projeter à l'assemblée.
@@ -899,7 +988,9 @@ function Controller() {
     // de retour ne doit jamais ralentir la projection.
     if (isStageActive) {
       const stageSlides = projectedSlides;
+      const pos=playlist.findIndex(row=>row.id===projectedSong?.id);
       const stagePayload = {
+        speaker:pos>=0?playlist[pos+1]?.speaker:undefined,
         title: isBaseScreenProjected ? "Écran d'accueil" : (projectedSong?.title || ''),
         current: lyricsObj.lines || [],
         next: (!isBaseScreenProjected && projectedVerseIdx < stageSlides.length - 1)
@@ -911,16 +1002,16 @@ function Controller() {
         timerStart,
       };
       emit('update_stage', stagePayload).catch(() => null);
-      localStorage.setItem('stage_payload', JSON.stringify(stagePayload));
+      persistLive('stage_payload', JSON.stringify(stagePayload));
     }
     sendSetting('toggle_live_camera', isCameraActive);
     sendSetting('set_camera_id', selectedCamera);
     sendSetting('update_pdf_size', { width: pdfWidth, height: pdfHeight });
 
-    localStorage.setItem('live_lyrics', JSON.stringify(lyricsObj));
-    localStorage.setItem('live_media', JSON.stringify(mediaObj));
-    localStorage.setItem('live_camera_active', JSON.stringify(isCameraActive));
-    localStorage.setItem('live_camera_id', selectedCamera);
+    persistLive('live_lyrics', JSON.stringify(lyricsObj));
+    persistLive('live_media', JSON.stringify(mediaObj));
+    persistLive('live_camera_active', JSON.stringify(isCameraActive));
+    persistLive('live_camera_id', selectedCamera);
   };
 
   useEffect(() => {
@@ -930,7 +1021,7 @@ function Controller() {
       sync();
     }, 50);
     return () => clearTimeout(timer);
-  }, [isLiveActive, computedLiveSettings, projectedSong, projectedVerseIdx, isBaseScreenProjected, isContentHidden, liveCategory, clockSettings, tickerSettings, parallelVerses, annActive, annIndex, annSlides, isStageActive, stage, timerStart, slideSplit, isCameraActive, selectedCamera, pdfWidth, pdfHeight]);
+  }, [playlist,isLiveActive, computedLiveSettings, projectedSong, projectedVerseIdx, isBaseScreenProjected, isContentHidden, liveCategory, clockSettings, tickerSettings, parallelVerses, annActive, annIndex, annSlides, isStageActive, stage, timerStart, slideSplit, isCameraActive, selectedCamera, pdfWidth, pdfHeight]);
 
   const remoteItem = useRef<((index:number) => void)>(()=>{});
   useEffect(() => {
@@ -974,7 +1065,7 @@ function Controller() {
     let unlisten: any;
     import('@tauri-apps/api/event').then(({ listen }) => {
       listen<string>('remote_command', (e) => {
-        if (disposed) return;
+        if (disposed||document.querySelector("dialog[open]")) return;
         if (/^item-\d+$/.test(e.payload)) {remoteItem.current(Number(e.payload.slice(5))); return;}
         const mapped = KEYS[e.payload];
         if (!mapped) return;
@@ -1282,6 +1373,11 @@ function Controller() {
   return (
     <div className="flex flex-col h-screen w-full bg-[#18191c] overflow-hidden font-sans text-gray-200">
       <UpdateBanner />
+      {missingDrive&&<p role="alert" className="bg-amber-950 px-4 py-2 text-amber-100">Support externe absent · bibliothèque du PC active. Reconnectez le support et redémarrez ou ouvrez Agenda → Profils.</p>}
+      {(locked||rehearsal)&&<p className="text-center text-xs bg-indigo-950">{locked?"Agenda verrouillé · ":""}{rehearsal?"Répétition sans vidéoprojecteur":""} · Agenda → Régie</p>}
+      {inbox.length>0&&<div className="bg-indigo-950 px-4 py-2 text-sm flex items-center gap-3"><span className="max-h-24 overflow-auto flex-1 whitespace-pre-wrap break-all">Téléphone · {inbox[0]}</span>
+        <button disabled={locked} onClick={()=>{setPlaylist(old=>[...old,...conferenceNotes(inbox[0])]);receive(old=>old.slice(1))}}>Ajouter à l’agenda</button>
+        <button onClick={()=>receive(old=>old.slice(1))}>Ignorer</button></div>}
       {saveError && <p role="alert" className="bg-amber-950 px-4 py-2 text-amber-100">{saveError}</p>}
 
       {/* Reprise après incident. Discrète et refermable : si l'application
@@ -1369,6 +1465,9 @@ function Controller() {
 
       <div className="flex-1 flex min-h-0">
         <LeftSidebar
+          controls={{current:isBaseScreenProjected?activeSong:projectedSong,stage:isStageActive,live:isLiveActive,
+            undo:()=>travel(true),redo:()=>travel(false),locked,lock:()=>{lock(!locked);setSaveError("")},
+            rehearsal,rehearse:()=>{rehearse(!rehearsal);setSaveError("")}}}
           themeFor={(item:PlaylistItem) => getComputedSettingsForVerse(item,0,false)}
           lite={lite} setLite={setLite} slideSplit={slideSplit} obs={openObs}
           width={leftWidth}
@@ -1408,7 +1507,27 @@ function Controller() {
         />
 
         <MiddleEditor
+          sync={{count:activeSlides.length,locked,autoStart:!!autoTrack&&activeSong===autoTrack,
+          next:nextSong&&trackForSong(nextSong)?.hymnNumber?()=>{
+            autoplay(nextSong);setActiveSong(nextSong);setActiveCategory(categoryOf(nextSong));
+            setActiveVerseIdx(0);
+          }:undefined,project:index=>{
+            if(!activeSong||document.querySelector("dialog[open]"))return;
+            setProjectedSong(activeSong);setLiveCategory(categoryOf(activeSong));
+            setActiveVerseIdx(index);setProjectedVerseIdx(index);setIsBaseScreenProjected(false);
+          },save:(file,marks)=>{
+            if(locked)return;
+            const updated={...activeSong,cues:{...activeSong.cues,[file]:marks}};
+            setActiveSong(updated);
+            setPlaylist(rows=>rows.map(item=>item===activeSong?updated:item));
+          }}}
           activeSong={activeSong}
+          onChoosePlayback={(playbackFile) => {
+            if(locked)return;
+            const updated = { ...activeSong, playbackFile };
+            setActiveSong(updated);
+            setPlaylist(rows => rows.map(item => item === activeSong ? updated : item));
+          }}
           onSave={(updatedSong: any) => {
             setActiveSong(updatedSong);
             setPlaylist((prev: any[]) => prev.map(item => item.id === updatedSong.id ? updatedSong : item));
@@ -1477,6 +1596,7 @@ function Controller() {
           activeVerseIdx={activeVerseIdx}
           setActiveVerseIdx={setActiveVerseIdx}
           onProject={(song: any, idx: number) => {
+            window.dispatchEvent(new Event("manual-slide"));
             setProjectedSong(song);
             setProjectedVerseIdx(idx);
             setIsBaseScreenProjected(false);

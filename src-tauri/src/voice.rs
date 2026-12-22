@@ -91,7 +91,8 @@ fn is_runtime_member(name: &str) -> bool {
 }
 
 fn voices_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let dir = crate::get_data_root(app)?.join("data").join("voices");
+    use tauri::Manager;
+    let dir = app.path().app_data_dir().map_err(|e|e.to_string())?.join("data").join("voices");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }

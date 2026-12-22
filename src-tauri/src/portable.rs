@@ -48,7 +48,10 @@ fn rewrite(doc: &mut Value, mut map: impl FnMut(&str) -> Result<String>) -> Resu
             .get_mut("portableTheme")
             .and_then(|t| t.get_mut("bgImage"))
         {
-            if bg.as_str().is_some_and(|s| !s.is_empty()) {
+            // Ces références existent dans le paquet de l’application sur
+            // les deux postes et ne désignent pas des fichiers personnels.
+            if !matches!(bg.as_str(), None | Some("" | "/backgrounds/tree.png" |
+                "/backgrounds/sunset.jpg" | "/backgrounds/sunset.png")) {
                 replace(bg)?;
             }
         }
@@ -223,7 +226,7 @@ fn portable_roundtrip() {
     let song = root.join("media/music.mp3");
     fs::write(&song, b"audio").unwrap();
     let target = root.join("test.myprojector");
-    let doc = serde_json::json!({"kind":"myprojector.service","version":1,"items":[{"type":"audio","lyrics":song},{"type":"text","lyrics":"abc"}]});
+    let doc = serde_json::json!({"kind":"myprojector.service","version":1,"items":[{"type":"audio","lyrics":song},{"type":"text","lyrics":"abc","portableTheme":{"bgImage":"/backgrounds/tree.png"}}]});
     pack(&root, &target, &doc.to_string()).unwrap();
     fs::remove_file(song).unwrap();
     let result: Value = serde_json::from_str(&unpack(&root, &target).unwrap()).unwrap();
@@ -232,6 +235,7 @@ fn portable_roundtrip() {
         b"audio"
     );
     assert_eq!(result["items"][1]["lyrics"], "abc");
+    assert_eq!(result["items"][1]["portableTheme"]["bgImage"], "/backgrounds/tree.png");
     fs::remove_dir_all(root).unwrap();
 }
 

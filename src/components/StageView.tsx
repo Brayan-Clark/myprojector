@@ -7,6 +7,7 @@ type StagePayload = {
   title: string;
   current: string[];
   next: string;
+  speaker?: string;
   slide: number;
   slides: number;
   settings: Partial<StageSettings>;
@@ -36,6 +37,11 @@ const EMPTY: StagePayload = {
  * fenêtre de retour ne doit jamais être ce qui ralentit la projection.
  */
 export function StageView() {
+  const [message,show]=useState("");
+  useEffect(()=>{
+    const ready=listen<string>("stage_message",e=>show(e.payload));
+    return ()=>{ready.then(stop=>stop())}
+  },[]);
   const [data, setData] = useState<StagePayload>(() => {
     try {
       const saved = localStorage.getItem("stage_payload");
@@ -68,6 +74,8 @@ export function StageView() {
 
   return (
     <div className="flex h-screen w-screen select-none flex-col bg-black text-white">
+      {message&&<div className="bg-amber-300 text-black p-4 text-4xl font-bold break-words">{message}</div>}
+      {data.speaker&&<div className="px-5 text-xl text-indigo-200">À suivre · {data.speaker}</div>}
       {/* Bandeau : d'où l'on parle, et où l'on en est. */}
       <div className="flex shrink-0 items-center gap-3 border-b border-white/10 px-5 py-2">
         <span className="truncate text-[13px] font-bold uppercase tracking-wider text-[#8891f2]">

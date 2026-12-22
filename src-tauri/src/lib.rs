@@ -12,6 +12,8 @@ use warp::http;
 use warp::Filter;
 
 mod voice;
+mod events;
+mod storage;
 mod hotspot;
 mod portable;
 mod remote;
@@ -19,7 +21,7 @@ mod youtube;
 mod video_tool;
 
 fn get_data_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let path = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let path = app.state::<storage::Storage>().path()?;
     
     // Subdirs for our app
     let subdirs = ["data/hymnes", "data/bible", "backgrounds", "media"];
@@ -1154,16 +1156,10 @@ async fn convert_office_to_pdf(
         .ok_or_else(|| "Aucune suite bureautique installée.".to_string())?;
 
     let source = std::path::PathBuf::from(&source_path);
-    let meta = fs::metadata(&source).map_err(|e| format!("Fichier illisible : {e}"))?;
-    let stamp = format!(
-        "{}-{}",
-        meta.len(),
-        meta.modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0)
-    );
+    if !matches!(file_ext(&source).as_str(),"doc"|"docx"|"ppt"|"pptx"|"pps"|"ppsx"|"odt"|"odp"|"ods"|"xls"|"xlsx"|"rtf"){
+        return Err("Format bureautique inconnu".into());
+    }
+    let stamp = document_id(&source)?;
     let stem = source
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
@@ -1183,52 +1179,37 @@ async fn convert_office_to_pdf(
         return Ok(final_pdf.to_string_lossy().to_string());
     }
 
-    let mut profile_dir = get_data_root(&app_handle)?;
-    profile_dir.push("cache");
-    profile_dir.push("office-profile");
-    fs::create_dir_all(&profile_dir).map_err(|e| e.to_string())?;
+    let temp = get_data_root(&app_handle)?.join(format!(".office-{}",getrandom::u64().map_err(|e|e.to_string())?));
+    fs::create_dir(&temp).map_err(|e|e.to_string())?;
+    let _cleanup=OfficeTemp(temp.clone());
+    let profile=tauri::Url::from_directory_path(temp.join("profile")).map_err(|_|"Dossier de travail invalide")?;
+    let mut cmd=tokio::process::Command::new(binary);
+    cmd.kill_on_drop(true)
+        .arg(format!("-env:UserInstallation={profile}"))
+        .args(["--headless","--norestore","--convert-to","pdf","--outdir"])
+        .arg(&temp).arg(&source);
+    let status=tokio::time::timeout(std::time::Duration::from_secs(120),cmd.output())
+        .await.map_err(|_|"LibreOffice ne répond pas après deux minutes")?
+        .map_err(|e|format!("Conversion impossible : {e}"))?;
+    let produced=temp.join(format!("{stem}.pdf"));
+    if !status.status.success() || file_size(&produced)==0{
+        return Err(format!("LibreOffice n’a pas produit de PDF. {}",String::from_utf8_lossy(&status.stderr).trim()));
+    }
+    fs::rename(produced,&final_pdf).map_err(|e|e.to_string())?;
+    Ok(final_pdf.to_string_lossy().into_owned())
+}
 
-    let work_dir = out_dir.clone();
-    let source_for_task = source.clone();
-    let final_for_task = final_pdf.clone();
+struct OfficeTemp(PathBuf);
+impl Drop for OfficeTemp{
+    fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}
+}
 
-    tauri::async_runtime::spawn_blocking(move || {
-        let status = Command::new(&binary)
-            // ⚠ Profil DÉDIÉ. Sans lui, si l'utilisateur a déjà LibreOffice
-            // ouvert, la commande headless rejoint l'instance en cours et la
-            // conversion échoue sans produire de fichier — panne que l'on ne
-            // reproduit jamais sur un poste de développement.
-            .arg(format!(
-                "-env:UserInstallation=file://{}",
-                profile_dir.to_string_lossy()
-            ))
-            .args(["--headless", "--norestore", "--convert-to", "pdf", "--outdir"])
-            .arg(&work_dir)
-            .arg(&source_for_task)
-            .output()
-            .map_err(|e| format!("Conversion impossible : {e}"))?;
-
-        // LibreOffice nomme le résultat d'après le fichier source : on le
-        // renomme pour y inclure l'empreinte qui sert de cache.
-        let produced = work_dir.join(format!(
-            "{}.pdf",
-            source_for_task
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_string())
-                .unwrap_or_default()
-        ));
-
-        if !produced.exists() {
-            return Err(format!(
-                "La conversion n'a rien produit. {}",
-                String::from_utf8_lossy(&status.stderr).trim()
-            ));
-        }
-        fs::rename(&produced, &final_for_task).map_err(|e| e.to_string())?;
-        Ok(final_for_task.to_string_lossy().to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+fn document_id(path:&Path)->Result<String,String>{
+    use sha2::{Digest,Sha256};
+    let meta=path.metadata().map_err(|e|e.to_string())?;
+    let modified=meta.modified().ok().and_then(|t|t.duration_since(UNIX_EPOCH).ok()).map(|d|d.as_nanos()).unwrap_or(0);
+    let identity=format!("{}-{}-{modified}",path.display(),meta.len());
+    Ok(format!("{:x}",Sha256::digest(identity))[..20].to_owned())
 }
 
 // ---------------------------------------------------------------------------
@@ -1277,6 +1258,7 @@ async fn extract_pptx_videos(
             .filter(|n| n.starts_with("ppt/slides/_rels/") && n.ends_with(".xml.rels"))
             .collect();
 
+        let mut remaining_xml=16_u64<<20;
         for rel_name in rels {
             let slide_no: u32 = rel_name
                 .trim_start_matches("ppt/slides/_rels/slide")
@@ -1290,6 +1272,8 @@ async fn extract_pptx_videos(
             {
                 use std::io::Read;
                 let mut f = archive.by_name(&rel_name).map_err(|e| e.to_string())?;
+                if f.size()>remaining_xml{return Err("Relations PPTX trop volumineuses".into())}
+                remaining_xml-=f.size();
                 f.read_to_string(&mut content).map_err(|e| e.to_string())?;
             }
             // Un `Relationship` de type vidéo/média porte une cible
@@ -1340,9 +1324,13 @@ async fn extract_pptx_videos(
             .collect();
 
         let mut found = Vec::new();
+        let id=document_id(Path::new(&source_path))?;
+        let mut remaining=1024_u64<<20;
+        wanted.sort();wanted.dedup();
         for (slide, inner) in wanted {
             let base = inner.rsplit('/').next().unwrap_or("video").to_string();
-            let dest = out_dir.join(format!("{stem}-diapo{slide}-{base}"));
+            safe_component(&base)?;
+            let dest = out_dir.join(format!("{stem}-{id}-diapo{slide}-{base}"));
 
             if !dest.exists() {
                 use std::io::copy;
@@ -1350,8 +1338,10 @@ async fn extract_pptx_videos(
                     Ok(e) => e,
                     Err(_) => continue, // référence cassée : on passe
                 };
-                let mut out = fs::File::create(&dest).map_err(|e| e.to_string())?;
-                copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
+                if entry.size()>remaining{return Err("Les vidéos intégrées dépassent 1 Gio".into())}
+                remaining-=entry.size();
+                let mut out=fs::File::create_new(&dest).map_err(|e|e.to_string())?;
+                if let Err(e)=copy(&mut entry,&mut out){drop(out);let _=fs::remove_file(&dest);return Err(e.to_string())}
             }
             found.push(SlideVideo {
                 slide,
@@ -1520,7 +1510,7 @@ fn safe_slug(slug: &str) -> Result<(), String> {
 
 fn library_dir(app_handle: &tauri::AppHandle, kind: &str) -> Result<PathBuf, String> {
     safe_library_kind(kind)?;
-    let mut dir = get_data_root(app_handle)?;
+    let mut dir = if kind=="voices"{app_handle.path().app_data_dir().map_err(|e|e.to_string())?}else{get_data_root(app_handle)?};
     dir.push("data");
     dir.push(kind);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1576,6 +1566,20 @@ struct DownloadProgress {
     total: u64,
 }
 
+// Un hébergeur peut renvoyer une page de connexion avec HTTP 200.
+// Ne jamais la présenter comme une piste disponible hors ligne.
+fn check_audio_response(kind: &str, response: &reqwest::Response) -> Result<(), String> {
+    if kind == "audio" {
+        let mime = response.headers().get(reqwest::header::CONTENT_TYPE)
+            .and_then(|h| h.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+        if mime.starts_with("text/") || mime.starts_with("application/json")
+            || response.content_length() == Some(0) {
+            return Err("L’hébergeur n’a pas renvoyé de piste audio.".into());
+        }
+    }
+    Ok(())
+}
+
 /// Télécharge un fichier de la bibliothèque en émettant la progression.
 /// Les PDF vont jusqu'à ~30 Mo : on écrit au fil de l'eau plutôt que de garder
 /// tout le fichier en mémoire, et on informe l'interface pour éviter l'attente
@@ -1611,6 +1615,7 @@ async fn download_library_file(
         return Err(format!("Téléchargement échoué ({}) : {}", response.status(), url));
     }
 
+    check_audio_response(&kind, &response)?;
     let total = response.content_length().unwrap_or(0);
     let limit = if kind == "voices" {
         if filename.ends_with(".json") { 4 * 1024 * 1024 } else { 512 * 1024 * 1024 }
@@ -1643,6 +1648,10 @@ async fn download_library_file(
     }
 
     drop(file);
+    if kind == "audio" && received == 0 {
+        let _ = fs::remove_file(&tmp_path);
+        return Err("Piste audio vide.".into());
+    }
     fs::rename(&tmp_path, &dest_path).map_err(|e| format!("renommage: {}", e))?;
     Ok(dest_path.to_string_lossy().to_string())
 }
@@ -1948,6 +1957,16 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
                     }
                     String::new()
                 });
+            let inbox = handle.clone();
+            let message = warp::path!("message").and(warp::post()).and(auth.clone())
+                .and(warp::body::content_length_limit(32768)).and(warp::body::json::<String>())
+                .map(move |role: String, text: String| {
+                    if !matches!(role.as_str(),"speaker"|"operator") || text.trim().is_empty() {
+                        return warp::reply::with_status("refusé".to_owned(),warp::http::StatusCode::FORBIDDEN);
+                    }
+                    let _ = inbox.emit_to("main","phone_message",text);
+                    warp::reply::with_status("ok".to_owned(),warp::http::StatusCode::OK)
+                });
             let cmd = warp::path!("cmd" / String).and(warp::post()).and(auth.clone())
                 .map(move |action: String, role: String| {
                     if !remote::allowed(&role,&action) {
@@ -1975,7 +1994,7 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
                 warp::reply::with_status(data.to_string(), warp::http::StatusCode::OK)
             });
 
-            let routes = page.or(cmd).or(state)
+            let routes = page.or(cmd).or(message).or(state)
                 .with(warp::reply::with::header("cache-control", "no-store"))
                 .with(warp::reply::with::header("x-frame-options", "DENY"));
             let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
@@ -2223,7 +2242,7 @@ fn run_diagnostics(app_handle: tauri::AppHandle) -> Result<Vec<Check>, String> {
         } else {
             check("office", "Documents Word / PowerPoint", "warn",
                 "Aucune suite bureautique installée : les .docx et .pptx ne pourront pas être projetés.".into(),
-                Some("Installez LibreOffice (libreoffice.org) ou ONLYOFFICE, puis relancez l'application.".into()))
+                Some("Installez LibreOffice (libreoffice.org), puis relancez l'application.".into()))
         });
     }
 
@@ -2475,6 +2494,7 @@ async fn fetch_to_file(
         return Err(format!("HTTP {}", response.status()));
     }
 
+    check_audio_response(kind, &response)?;
     let tmp = dir.join(format!("{}.part", filename));
     let mut file = fs::File::create(&tmp).map_err(|e| e.to_string())?;
     let mut written = 0u64;
@@ -2483,6 +2503,10 @@ async fn fetch_to_file(
         written += chunk.len() as u64;
     }
     drop(file);
+    if kind == "audio" && written == 0 {
+        let _ = fs::remove_file(&tmp);
+        return Err("Piste audio vide.".into());
+    }
     fs::rename(&tmp, dir.join(filename)).map_err(|e| e.to_string())?;
     Ok(written)
 }
@@ -2841,7 +2865,7 @@ fn import_media(app_handle: tauri::AppHandle, source_path: String) -> Result<Str
 fn read_text_file(app_handle: tauri::AppHandle, path: String) -> Result<String, String> {
     // Restrict reads to the application's data directory so this command can't
     // be abused to exfiltrate arbitrary files (e.g. /etc/passwd, SSH keys).
-    let root = app_handle.path().app_data_dir().map_err(|e| e.to_string())?;
+    let root = get_data_root(&app_handle)?;
     let requested = fs::canonicalize(&path).map_err(|e| e.to_string())?;
     let root_canon = fs::canonicalize(&root).unwrap_or(root);
 
@@ -2875,7 +2899,7 @@ fn read_playlist_file(path: String) -> Result<String, String> {
 fn get_app_data_path(app_handle: tauri::AppHandle) -> Result<String, String> {
     // In Dev, we might want to point to the project's public folder for default backgrounds
     // In Prod, we always use the app_data_dir
-    let path = app_handle.path().app_data_dir().map_err(|e| e.to_string())?;
+    let path = get_data_root(&app_handle)?;
     Ok(path.to_string_lossy().to_string())
 }
 
@@ -3492,9 +3516,10 @@ pub fn run() {
 
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(storage::Storage::open(app.path().app_data_dir()?));
             init_data(app.handle())?;
             
-            let _app_data_path = app.path().app_data_dir().unwrap_or_default();
+            let _app_data_path = get_data_root(app.handle())?;
             
             // Fix for Linux Camera Permissions - Initial windows
             #[cfg(target_os = "linux")]
@@ -3614,7 +3639,7 @@ pub fn run() {
                     while handle.get_webview_window("live").is_some() {
                         std::thread::sleep(std::time::Duration::from_secs(30));
                     }
-                    let root = match handle.path().app_data_dir() {
+                    let root = match get_data_root(&handle) {
                         Ok(p) => p,
                         Err(e) => {
                             eprintln!("Optimisation des médias: app_data_dir: {}", e);
@@ -3752,6 +3777,9 @@ pub fn run() {
             youtube::search_youtube,
             youtube::cancel_youtube,
             youtube::download_youtube,
+            events::daily_verse,
+            events::adventech_catalog, events::backup_library,
+            events::mission_size, events::mission_video, events::duplicate_media, events::save_poster,
             youtube::agenda_video,
             import_media,
             delete_media,
@@ -3770,6 +3798,7 @@ pub fn run() {
             read_library_json,
             list_remote_mofonaina,
             storage_report,
+            storage::storage_location,storage::copy_to_drive,storage::use_local_storage,
             list_media_files,
             run_diagnostics,
             record_projection,

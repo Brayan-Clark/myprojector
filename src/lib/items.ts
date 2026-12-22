@@ -41,6 +41,11 @@ export type ItemType =
 
 /** Champs communs à tout ce qui peut entrer dans un agenda. */
 interface BaseItem {
+  minutes?: number;
+  speaker?: string;
+  operatorNote?: string;
+  cues?: Record<string, number[]>;
+  accompaniment?: { collection: string; number: string; filename?: string };
   id: string;
   title: string;
   /**
@@ -75,6 +80,7 @@ export interface SongItem extends BaseItem {
   endVerse?: string;
   /** Recueil de playback, pour un cantique qui en a un. */
   playback?: string;
+  playbackFile?: string;
 }
 
 /** Texte libre saisi par l'opérateur (« Programme libre »). */

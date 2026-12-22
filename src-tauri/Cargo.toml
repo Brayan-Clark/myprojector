@@ -1,6 +1,6 @@
 [package]
 name = "myprojector"
-version = "0.6.0"
+version = "0.6.1"
 description = "MyProjector c'est un logiciel pour projeter des chants et des textes sur un écran"
 authors = ["Bryan Clark"]
 edition = "2021"
@@ -26,9 +26,9 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 tauri-plugin-dialog = "2.0.0-rc.0"
 reqwest = { version = "0.13", default-features = false, features = ["stream", "blocking", "native-tls", "json"] }
 warp = { version = "0.4.2", features = ["server"] }
-hyper = {version="1", features=["server","http1"]}
-hyper-util = {version="0.1", features=["tokio","service"]}
-tokio-rustls = {version="0.26", default-features=false, features=["ring","tls12"]}
+hyper = {version="1", features= ["server", "http1"] }
+hyper-util = {version="0.1", features= ["tokio", "service"] }
+tokio-rustls = {version="0.26", default-features=false, features= ["ring", "tls12"] }
 tokio = { version = "1.50.0", features = ["rt-multi-thread", "macros", "sync", "process", "time"] }
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2.3.1"

@@ -1,0 +1,173 @@
+.eventhub {
+  margin: auto;
+  width: min(940px, 95vw);
+  height: min(700px, 91vh);
+  background: #191c25;
+  color: #e8edf7;
+  border: 1px solid #3a4053;
+  border-radius: 16px;
+  box-shadow: 0 25px 80px #0008;
+  font: 14px/1.5 system-ui;
+}
+.eventhub[open] {
+  display: flex;
+  flex-direction: column;
+}
+.eventhub::backdrop {
+  background: #080b14bb;
+}
+.eventhub header,
+.eventhub nav,
+.evline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.eventhub header {
+  justify-content: space-between;
+  font-size: 17px;
+  padding: 14px 22px;
+}
+.eventhub nav {
+  padding: 0 22px 15px;
+  border-bottom: 1px solid #343b50;
+}
+.eventhub main {
+  padding: 20px 26px;
+  overflow: auto;
+  flex: 1;
+}
+.eventhub h2 {
+  font-size: 22px;
+  font-weight: 650;
+  margin: 12px 0;
+}
+.eventhub small,
+.eventhub p {
+  color: #b1bed2;
+  margin: 8px 0;
+}
+.eventhub button,
+.eventhub summary {
+  cursor: pointer;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #2c3344;
+  font-size: 13px;
+}
+.eventhub button:hover,
+.eventhub summary:hover {
+  background: #3d4860;
+}
+.eventhub button.accent,
+.eventhub button[aria-pressed="true"] {
+  background: #535fde;
+  color: white;
+}
+.eventhub :disabled {
+  opacity: 0.64;
+  cursor: default;
+}
+.eventhub input:not([type="checkbox"]),
+.eventhub textarea,
+.eventhub select {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #40485e;
+  border-radius: 7px;
+  background: #11141c;
+  max-width: 100%;
+}
+.eventhub textarea {
+  width: 100%;
+  min-height: 88px;
+}
+.eventhub input[type="number"] {
+  width: 74px;
+}
+.evline,
+.eventhub details {
+  margin: 12px 0;
+}
+.evline strong,
+.evline > input:not([type="checkbox"]) {
+  flex: 1;
+}
+.evrow,
+.evcards {
+  display: grid;
+  align-items: center;
+  gap: 10px;
+}
+.evrow {
+  grid-template-columns: 50px 2fr 1fr 110px 1.5fr;
+  padding: 7px 0;
+  border-top: 1px solid #303542;
+}
+.evrow b,
+.eventhub .evnotice {
+  color: #83e5c5;
+}
+.evrow span,
+.eventhub pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.evcards {
+  grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+  margin: 16px 0;
+}
+.evcards button {
+  text-align: left;
+  padding: 20px;
+  min-height: 106px;
+}
+.evcards strong {
+  font-size: 17px;
+}
+.eventhub progress {
+  width: 100%;
+  accent-color: #66dfc2;
+}
+@media print {
+  body:has(.eventhub[open]),
+  body:has(.eventhub[open]) #root,
+  body:has(.eventhub[open]) *:has(.eventhub) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body:has(.eventhub[open]) *:not(:has(.eventhub)):not(.eventhub, .eventhub *) {
+    display: none !important;
+  }
+  .eventhub[open],
+  .eventhub main,
+  .eventhub input {
+    background: white !important;
+    color: black !important;
+    position: static;
+    height: auto;
+    width: auto;
+    overflow: visible;
+    border: 0;
+    box-shadow: none;
+  }
+  .eventhub::backdrop {
+    background: white;
+  }
+  .eventhub nav,
+  .eventhub button,
+  .eventhub p,
+  .evrow > input:last-child {
+    display: none;
+  }
+  .evrow {
+    grid-template-columns: 55px 2fr 1fr 110px;
+    break-inside: avoid;
+  }
+  .evrow b {
+    color: black;
+  }
+}

@@ -1,3 +1,6 @@
+import { trackForSong, hymnCollection } from "../lib/audioTrack";
+import type { HymnChoice } from "../lib/library";
+import { audioRelayUrl } from "../lib/media";
 import { VideoPicker } from "./VideoPicker";
 import { onlineBackup, temporaryVideo, unusedDownloads, webUrl, youtubeId } from "../lib/onlineVideo";
 import { useState, useEffect, useRef, useMemo, lazy, Suspense, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -27,10 +30,12 @@ import { buildSabbathPlan, describeSabbath } from '../lib/sabbathPlan';
  * pendant un culte, et l'ensemble retardait le premier affichage de
  * l'application sur une machine lente.
  */
+const EventHub=lazy(()=>import("./EventHub"));
 const ServiceDesk = lazy(() => import("./ServiceDesk"));
 const Library = lazy(() => import('./library/Library').then((m) => ({ default: m.Library })));
 
-export function LeftSidebar({ themeFor, lite, setLite, slideSplit, obs, songs, playlist, setPlaylist, onSelectSong, isLoading, onLoadDb, activeSong, searchFocusTrigger, favoriteDbs, toggleFavoriteDb, width }: any) {
+export function LeftSidebar({ controls, themeFor, lite, setLite, slideSplit, obs, songs, playlist, setPlaylist, onSelectSong, isLoading, onLoadDb, activeSong, searchFocusTrigger, favoriteDbs, toggleFavoriteDb, width }: any) {
+  const [hub,showHub]=useState(localStorage.eventHome==="1"?0:-1);
   const [desk, openDesk] = useState(0);
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem('language');
@@ -490,7 +495,7 @@ export function LeftSidebar({ themeFor, lite, setLite, slideSplit, obs, songs, p
       // La langue est celle choisie dans la section École du Sabbat : on ne la
       // redemande pas, l'opérateur l'a déjà dite une fois.
       const lang = localStorage.getItem('ssLang') || 'mg';
-      const plan = await buildSabbathPlan({ lang });
+      const plan = await buildSabbathPlan({ lang,...JSON.parse(localStorage.eventPrefs||"{}") });
 
       const apply = () => {
         setPlaylist([...playlist, ...plan.items]);
@@ -596,51 +601,34 @@ Texte en **gras**, en *italique*, et une liste :
     }
   };
 
-  /**
-   * Ajoute à l'agenda le playback du cantique sélectionné.
-   * Si l'audio a été téléchargé depuis la bibliothèque il est lu hors ligne ;
-   * sinon on utilise directement le flux en ligne, sans rien installer.
-   */
+  const [playbacks, setPlaybacks] = useState<HymnChoice[]>([]);
+  const insertPlayback = (choice: HymnChoice) => {
+    if (!choice.path && !choice.url) return;
+    const audio = {
+      id: newItemId(), type: "audio", number: "🎵",
+      title: "♪ " + choice.title + (choice.path ? "" : " (en ligne)"),
+      lyrics: choice.path || audioRelayUrl(choice.url!),
+    };
+    setPlaylist((rows: any[]) => [...rows, audio]);
+    setPlaybacks([]);
+  };
+
   const addHymnAudio = async (e: any, item: any) => {
     e.stopPropagation();
+    const ref = trackForSong(item);
+    if (!ref?.hymnNumber) return;
     try {
-      const { resolveHymnAudio, hymnAudioSource, localHymnAudio } = await import('../lib/library');
-
-      // Fichier déjà téléchargé : on le sert sans jamais interroger le réseau.
-      // Sinon une coupure de connexion rendait inutilisable un playback pourtant
-      // présent sur le disque.
-      const local = await localHymnAudio(item.playback, item.number);
-      if (local) {
-        const { cleanUrl } = await import('../lib/media');
-        const url = cleanUrl(local.path);
-        if (url) {
-          setPlaylist([...playlist, {
-            id: newItemId(),
-            title: `♪ ${item.title}`,
-            number: '🎵',
-            lyrics: url,
-            type: 'audio',
-          }]);
-          return;
-        }
-      }
-
-      const track = await resolveHymnAudio(item.playback, item.number);
-      if (!track) {
-        alert(`Aucun playback trouvé pour le cantique ${item.number}.`);
+      if (item.portableAudio) {
+        insertPlayback({ title: item.title, filename: ref.filename, path: item.portableAudio });
         return;
       }
-      const { src, offline } = await hymnAudioSource(item.playback, track);
-      setPlaylist([...playlist, {
-        id: newItemId(),
-        title: `♪ ${item.title}${offline ? '' : ' (en ligne)'}`,
-        number: '🎵',
-        lyrics: src,
-        type: 'audio',
-      }]);
+      const { loadHymnChoices } = await import("../lib/library");
+      const choices = await loadHymnChoices(ref.collection, ref.hymnNumber);
+      if (choices.length > 1) setPlaybacks(choices);
+      else if (choices.length) insertPlayback(choices[0]);
+      else setAgendaNotice({ kind: "error", text: "Aucun playback pour le cantique n°" + ref.hymnNumber });
     } catch (err) {
-      console.error('addHymnAudio', err);
-      alert('Playback indisponible : ' + err);
+      setAgendaNotice({ kind: "error", text: "Catalogue audio indisponible. " + String(err) });
     }
   };
 
@@ -661,12 +649,14 @@ Texte en **gras**, en *italique*, et une liste :
     } catch(e) { console.error('addMediaItem error:', e); alert('Erreur: ' + e); }
   };
 
-  const addFileItem = async () => {
+  const addFileItem = async (presentation=false) => {
+    if(converting||controls.locked)return;
+    setOfficeNotice(null);
     try {
         const { open } = await import('@tauri-apps/plugin-dialog');
         const file = await open({
           multiple: false,
-          filters: [{ name: 'Documents', extensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'odt', 'odp', 'ods', 'xls', 'xlsx', 'rtf', 'txt', 'md'] }]
+          filters: presentation?[{name:'PowerPoint ou Impress',extensions:['pptx','ppt','ppsx','pps','odp','pdf']}]:[{ name: 'Documents', extensions: ['pdf', 'doc', 'ppsx','pps', 'docx', 'ppt', 'pptx', 'odt', 'odp', 'ods', 'xls', 'xlsx', 'rtf', 'txt', 'md'] }]
         });
         if (file && typeof file === 'string') {
           const filename = file.split(/[/\\]/).pop() || 'Document';
@@ -677,12 +667,12 @@ Texte en **gras**, en *italique*, et une liste :
           // préparation, jamais pendant la projection.
           let sourceForImport = file;
           let slideVideos: any[] = [];
-          if (/\.(docx?|pptx?|odt|odp|ods|xlsx?|rtf)$/i.test(file)) {
+          if (/\.(docx?|pptx?|ppsx?|odt|odp|ods|xlsx?|rtf)$/i.test(file)) {
             const office: any = await invoke('office_status');
             if (!office?.available) {
               setOfficeNotice(
-                "Pour projeter un document Word ou PowerPoint, installez une suite bureautique " +
-                "libre — LibreOffice (libreoffice.org) ou ONLYOFFICE. L'application s'en servira " +
+                "Pour projeter un document Word ou PowerPoint, installez LibreOffice ou exportez la présentation en PDF. " +
+                "LibreOffice sera utilisé " +
                 "pour convertir le fichier, sans jamais l'ouvrir devant l'assemblée."
               );
               return;
@@ -693,11 +683,11 @@ Texte en **gras**, en *italique*, et une liste :
               // Le PDF est figé : une vidéo intégrée y devient une image morte.
               // On va donc la rechercher dans l'archive et on la rattache à sa
               // diapo, qui est aussi sa page dans le PDF.
-              if (/\.pptx?$/i.test(file)) {
+              if (/\.pp[ts]x$/i.test(file)) {
                 try {
                   slideVideos = await invoke<any[]>('extract_pptx_videos', { sourcePath: file });
                 } catch (e) {
-                  console.warn('Vidéos du pptx non extraites:', e);
+                  setOfficeNotice('Les diapositives ont été converties, mais les vidéos intégrées sont indisponibles. '+String(e));
                 }
               }
             } finally {
@@ -720,7 +710,10 @@ Texte en **gras**, en *italique*, et une liste :
               `depuis la page correspondante, pendant la projection.`
             );
           }
-          setPlaylist([...playlist, newItem]);
+          setPlaylist((prev:any[])=>[...prev,newItem]);
+          if(presentation||/\.(pp[ts]x?|odp)$/i.test(filename)){
+            setAgendaNotice({kind:"ok",text:filename+" · Présentation prête. Sélectionnez une page dans l’aperçu pour la projeter. Les animations sont figées."});
+          }
         }
     } catch(e) {
       console.error('addFileItem error:', e);
@@ -760,6 +753,7 @@ Texte en **gras**, en *italique*, et une liste :
   };
 
   const confirmRemoval = (index?: number) => {
+    if(controls.locked)return;
     const all = index === undefined;
     const next = all ? [] : playlist.filter((_: unknown, i: number) => i !== index);
     const paths = unusedDownloads(all ? playlist : [playlist[index]], next);
@@ -878,6 +872,20 @@ Texte en **gras**, en *italique*, et une liste :
           setPlaylist((rows: any[]) => rows.map(row => row === existing ? updated : row));
           if (activeSong?.id === existing.id) onSelectSong(updated, "hymnes");
         }} />}
+      {playbacks.length > 0 && (
+        <div className="fixed inset-0 z-[9999] grid place-items-center bg-black/70 p-4"
+          onClick={() => setPlaybacks([])}>
+          <section role="dialog" aria-label="Ajouter un playback" className="w-full max-w-sm space-y-2 rounded-xl bg-[#232636] p-4 text-white shadow-xl"
+            onClick={e => e.stopPropagation()}>
+            <h3 className="text-sm font-semibold">Ajouter un playback à l’agenda</h3>
+            {playbacks.map(c => <button key={c.filename} onClick={() => insertPlayback(c)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg bg-white/5 p-3 text-left text-xs hover:bg-indigo-600">
+              {c.title}<span className="shrink-0 text-indigo-200">{c.path ? "Hors ligne" : "En ligne"}</span>
+            </button>)}
+            <button className="p-2 text-xs text-gray-300" onClick={() => setPlaybacks([])}>Annuler</button>
+          </section>
+        </div>
+      )}
       {promptDialog && (
         <div
           className="fixed inset-0 z-[9999] flex items-center justify-center p-4"
@@ -962,13 +970,17 @@ Texte en **gras**, en *italique*, et une liste :
         style={{ height: agendaHeight }}
       >
         <div className="p-2 bg-[#2b2d31] flex items-center justify-between border-b border-[#18191c]">
+             {hub>=0&&<Suspense fallback={null}><EventHub {...controls} change={setPlaylist} items={playlist} themeFor={themeFor} setLite={setLite} startPage={hub} close={()=>showHub(-1)}/></Suspense>}
            <span className="text-xs font-bold uppercase tracking-wider flex items-center gap-2 text-gray-300">
-             <List size={14} /> {labels[0]}
+             <button className="text-indigo-200 hover:text-white flex gap-1 items-center" title="Mes événements" onClick={()=>showHub(0)}><List size={14} /> {labels[0]} ▾</button>
            </span>
            <div className="flex items-center gap-1 relative">
-             <button title="Ajouter à l’agenda" aria-expanded={showAddMenu} className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={() => setShowAddMenu(!showAddMenu)}><Plus size={14} /></button>
+             <button disabled={controls.locked} title="Ajouter à l’agenda" aria-expanded={showAddMenu} className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={() => setShowAddMenu(!showAddMenu)}><Plus size={14} /></button>
              {showAddMenu && (
-               <div className="absolute top-full right-0 mt-1 w-48 bg-[#2b2d31] border border-[#36393f] rounded shadow-xl z-50 py-1">
+               <div className="absolute top-full right-0 mt-1 w-52 max-h-[72vh] overflow-auto bg-[#2b2d31] border border-[#36393f] rounded shadow-xl z-50 py-1">
+                 <button className="w-full text-left px-3 py-1.5 text-xs text-indigo-200 hover:bg-[#5865f2]" onClick={()=>{showHub(1);setShowAddMenu(false)}}>Conférence et programme…</button>
+                 <button disabled={!!converting} className="w-full text-left px-3 py-1.5 text-xs text-orange-200 hover:bg-[#5865f2]" onClick={()=>{setShowAddMenu(false);void addFileItem(true)}}>PowerPoint…</button>
+                 <button className="w-full text-left px-3 py-1.5 text-xs text-emerald-200 hover:bg-[#5865f2]" onClick={()=>{showHub(3);setShowAddMenu(false)}}>Vidéos et récits de mission…</button>
                  <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addToAgenda(); setShowAddMenu(false); }}><Music size={12} /> Sélection</button>
                  <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addCustomItem(); setShowAddMenu(false); }}><Type size={12} /> Libre</button>
                   <button className="w-full text-left px-3 py-1.5 text-xs text-gray-200 hover:bg-[#5865f2] hover:text-white transition flex items-center gap-2" onClick={() => { addMarkdownItem(); setShowAddMenu(false); }}><FileCode size={12} /> Markdown</button>
@@ -1011,7 +1023,7 @@ Texte en **gras**, en *italique*, et une liste :
              {desk>0 && <Suspense fallback={null}><ServiceDesk themeFor={themeFor} initial={desk} playlist={playlist} change={setPlaylist}
                active={activeSong} favorites={favoriteDbs} select={(item,category)=>{if(view==='store')setView('chant');onSelectSong(item,category);}} split={slideSplit} close={()=>openDesk(0)}
                lite={lite} setLite={setLite} obs={obs} lang={lang} setLang={v=>{localStorage.setItem("language",v);setLang(v);}}/></Suspense>}
-             <button title="Ouvrir un culte enregistré" className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={handleLoadAgenda}><FolderOpen size={14} /></button>
+             <button disabled={controls.locked} title="Ouvrir un culte enregistré" className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={handleLoadAgenda}><FolderOpen size={14} /></button>
              <button title="Enregistrer ce culte" className="p-1 hover:bg-[#3f4147] rounded text-gray-400 hover:text-white transition" onClick={handleSaveAgenda}><Save size={14} /></button>
              {/* Confirmation obligatoire : ce bouton effaçait tout l'agenda
                  d'un seul clic, à côté de « enregistrer ». Maintenant qu'un
@@ -1085,13 +1097,13 @@ Texte en **gras**, en *italique*, et une liste :
             {item.type === 'markdown' && <FileCode size={12} className="text-cyan-400 shrink-0" />}
             {(!item.type || item.type === 'bible' || item.type === 'hymnes') && <Music size={12} className="text-[#5865f2] shrink-0" />}
             <span className="text-gray-400 w-8 shrink-0">{item.number}</span>
-            <span className="text-gray-200 truncate flex-1">{item.title}</span>
-            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+            <span className="text-gray-200 truncate flex-1" title={item.operatorNote}>{item.title}{item.speaker&&<small className="block truncate text-indigo-200">{item.speaker}</small>}</span>
+            <div hidden={controls.locked} className={controls.locked?"hidden":"flex items-center gap-1 opacity-0 group-hover:opacity-100 transition"}>
               {temporaryVideo(item) && <button className="p-1 text-emerald-300" title="Garder une copie"
                 onClick={e => { e.stopPropagation(); void keepVideo(item.lyrics); }}><Save size={13}/></button>}
               {item.type === "youtube" && <button className="p-1 text-indigo-300" title="Télécharger dans l’agenda"
                 onClick={e => { e.stopPropagation(); setVideoIndex(idx); setVideoPicker(item.lyrics); }}><Download size={13}/></button>}
-              {item.playback && (
+              {hymnCollection(item) && (
                 <button
                   className="p-1 hover:bg-emerald-500/20 rounded text-gray-400 hover:text-emerald-400"
                   title="Ajouter le playback de ce cantique"

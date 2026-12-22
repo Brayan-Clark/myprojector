@@ -29,6 +29,21 @@ export interface TrackRef {
 
 const map = bibleAudioMap as Record<string, string>;
 
+// L’ancien cantique.db livré avec MyProjector contient les mêmes numéros
+// que le recueil malgache d’Adventools, mais pas la colonne c_playbacks.
+export function hymnCollection(song: any): string | null {
+  if (!song || (song.type && song.type !== "hymnes") || song.book_index) return null;
+  const slug = typeof song.playback === "string" ? song.playback.trim() : "";
+  if (slug && !/^(null|undefined)$/i.test(slug))
+    return /^[a-zA-Z0-9_-]+$/.test(slug) ? slug : null;
+  return /^cantique(?:\.db)?$/i.test(song.book || "") ? "fihirana-adventista" : null;
+}
+
+export function belongsToHymn(filename: string, number: string) {
+  return filename === number + ".mp3" ||
+    (filename.startsWith(number + "--") && /^[a-zA-Z0-9_-]+\.mp3$/.test(filename.slice(number.length + 2)));
+}
+
 /**
  * Renvoie la piste audio d'un élément, ou null s'il n'en a pas.
  * Ne fait aucun accès réseau.
@@ -36,17 +51,25 @@ const map = bibleAudioMap as Record<string, string>;
 export function trackForSong(song: any): TrackRef | null {
   if (!song) return null;
 
+  if (song.type === "custom" && song.accompaniment) {
+    const { collection, number, filename } = song.accompaniment;
+    if (typeof collection !== "string" || !/^[a-zA-Z0-9_-]+$/.test(collection)) return null;
+    return trackForSong({ type: "hymnes", title: song.title, number, playback: collection,
+      playbackFile: song.playbackFile || filename });
+  }
   // --- Cantique ------------------------------------------------------------
-  if (song.playback && song.number != null) {
+  const collection = hymnCollection(song);
+  if (collection && song.number != null) {
     const number = String(song.number).trim();
-    if (!number) return null;
+    if (!/^[a-zA-Z0-9_-]+$/.test(number)) return null;
     return {
       label: `${song.title} · n°${number}`,
-      collection: song.playback,
-      filename: `${number}.mp3`,
+      collection,
+      filename: typeof song.playbackFile === "string" && belongsToHymn(song.playbackFile, number)
+        ? song.playbackFile : `${number}.mp3`,
       directUrl: null,
       needsLookup: true, // l'URL vit dans le manifeste distant du recueil
-      playbackCollection: song.playback,
+      playbackCollection: collection,
       hymnNumber: number,
     };
   }

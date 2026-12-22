@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 0.6.1 — Corrections de projection et préparation des conférences
+
+- Retrouvez les playbacks des cantiques, les repères de synchronisation et les images des thèmes.
+- Préparez un culte malgache ou une conférence, importez un PowerPoint avec LibreOffice et projetez les pages fixes hors ligne.
+- Consultez les publications Adventech en priorité en malagasy, puis en français ou en anglais. Les grands catalogues s’affichent progressivement.
+- Recevez un programme depuis Adventools et validez les textes avant projection.
+- Sauvegardez la bibliothèque ou copiez-la vers un autre disque. Les originaux sont conservés, sans synchronisation automatique.
+- Mise à jour du traitement HTML et limitation des téléchargements. Voir le [guide des événements](docs/EVENEMENTS.md).
+
 ## 0.6.0 — Vidéos hors ligne et modèles personnalisables
 
 - Dans **Agenda → + → YouTube**, installez et mettez à jour la copie privée de yt-dlp depuis GitHub. Le téléchargement vérifie la taille et l’empreinte SHA-256. La commande du système reste inchangée.

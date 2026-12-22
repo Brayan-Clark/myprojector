@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import {useMemo, useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, ChevronDown, ChevronRight, FolderOpen, HardDrive, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { formatBytes, type LibraryFile } from "../../lib/library";
@@ -47,7 +47,20 @@ export function StorageSection() {
   useEffect(() => { if (showMedia) loadMedia(); }, [showMedia, loadMedia]);
 
   /** Supprime un média importé. La confirmation évite tout geste irréversible par erreur. */
+  const usedPaths=useMemo(()=>{
+    const paths=new Set<string>();
+    function visit(value:unknown){
+      if(typeof value==="string")paths.add(value);
+      else if(value && typeof value==="object")Object.values(value).forEach(visit);
+    }
+    for(const key of ["currentPlaylist","appSettings","appSpecificSettings","appThemes"]){
+      try{visit(JSON.parse(localStorage.getItem(key)||"null"))}catch{/* réglage illisible */}
+    }
+    return paths;
+  },[mediaFiles]);
+  const inUse=(path:string)=>usedPaths.has(path);
   const deleteMedia = async (file: LibraryFile) => {
+    if(inUse(file.path))return;
     // window.confirm() ne fonctionne pas sous WebKitGTK : il renvoie toujours
     // false, donc la suppression n'avait jamais lieu. On passe par le dialogue
     // natif du plugin.
@@ -191,12 +204,12 @@ export function StorageSection() {
               {mediaFiles.map((f) => (
                 <div key={f.path} className="flex items-center gap-3 border-b border-white/5 px-4 py-2 last:border-0">
                   <span className="min-w-0 flex-1 truncate text-[11px] text-gray-300" title={f.filename}>
-                    {f.filename}
+                    {inUse(f.path)?"En cours · ":""}{f.filename}
                   </span>
                   <span className="shrink-0 text-[10px] tabular-nums text-gray-500">{formatBytes(f.size)}</span>
                   <button
                     onClick={() => deleteMedia(f)}
-                    disabled={busy === f.path}
+                    disabled={busy === f.path||inUse(f.path)}
                     title="Supprimer ce fichier du disque"
                     className="shrink-0 rounded p-1.5 text-gray-500 transition hover:bg-red-500/15 hover:text-red-400 disabled:opacity-40"
                   >

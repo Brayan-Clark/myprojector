@@ -200,8 +200,73 @@ const COMMUNION: TemplateStep[] = [
 
 const MANUAL = "Manuel d'Église (révision 2022), p. 252 — « deux formes suggérées »";
 
+// Adaptations pour un sabbat ordinaire à partir des programmes thématiques
+// de l’Union de l’océan Indien. Les durées sont des estimations locales.
+// https://iouc.adventist.org/uploaded_assets/15171-MP_2024_-MG.pdf#page=7
+// https://iouc.adventist.org/uploaded_assets/12477-Toriteny_PCM_-_Jona_2023.pdf#page=5
+const FANOMPOAM_PIVAVAHANA: TemplateStep[] = [
+  { title: "Hira fiomanana", minutes: 5, note: "Hira iarahan’ny fiangonana mihira eo am-piandrasana ny fanombohana." },
+  { title: "Fiarahabana sy filazana", minutes: 5, note: "Raiso ny vahiny ary ampitao ireo vaovao ilaina." },
+  { title: "Fidiran’ny mpitarika", minutes: 2 },
+  { title: "Fiantsoana ny anaran’Andriamanitra", minutes: 2 },
+  { title: "Hira fiderana", minutes: 4, note: "Soraty eto ny laharan’ny hira ao amin’ny Fihirana Advantista." },
+  { title: "Vavaka iombonana", minutes: 5, note: "Ento amim-bavaka ny marary sy ny fianakaviana ary ny asa fitoriana." },
+  { title: "Ampahafolony sy fanatitra", minutes: 6, note: "Vakiteny fohy, fanangonana ary vavaka fisaorana." },
+  { title: "Tantaran’ny ankizy", minutes: 5 },
+  { title: "Vakiteny avy ao amin’ny Baiboly", minutes: 3, note: "Ampidiro ny andinin-teny fototry ny toriteny." },
+  { title: "Hira manokana", minutes: 4 },
+  { title: "Toriteny", minutes: 35, note: "Soraty ny lohahevitra sy ny anaran’ny mpitoriteny." },
+  { title: "Hira famaranana", minutes: 4 },
+  { title: "Vavaka sy tso-drano", minutes: 3 },
+  { title: "Hira fivoahana", minutes: 3 },
+];
+
+const SEKOLY_SABATA: TemplateStep[] = [
+  { title: "Hira fanokafana", minutes: 4 },
+  { title: "Vavaka fanombohana", minutes: 2 },
+  { title: "Fiarahabana sy fandraisana ny vahiny", minutes: 4 },
+  { title: "Tatitry ny Sekoly Sabata", minutes: 4 },
+  { title: "Vaovao misionera", minutes: 7 },
+  { title: "Fanatitra ho an’ny asa misionera", minutes: 3 },
+  { title: "Fianarana ny lesona isaky ny kilasy", minutes: 35, note: "Avereno ny tsianjery ary iaraho midinika ny lesona mandritra ny herinandro." },
+  { title: "Fampiharana ny lesona", minutes: 5 },
+  { title: "Hira sy vavaka famaranana", minutes: 5 },
+];
+
 /** Les modèles fournis avec l'application. */
 export const BUILTIN_TEMPLATES: ServiceTemplate[] = [
+  {
+    id: "conference", label: "Conférence biblique", kind: "study", builtin: true,
+    source: "Proposition de MyProjector, à adapter à votre rencontre.",
+    when: "Soirée ou série de conférences",
+    hint: "Gardez les références, les questions et le rendez-vous suivant dans le même programme.",
+    steps: [
+      { title: "Accueil et présentation du thème", minutes: 5 },
+      { title: "Chant et prière", minutes: 6 },
+      { title: "Résumé de la séance précédente", minutes: 4 },
+      { title: "Témoignage ou vidéo missionnaire", minutes: 5 },
+      { title: "Exposé biblique", minutes: 35, note: "Préparer les passages bibliques dans l’ordre de lecture." },
+      { title: "Questions du public", minutes: 15 },
+      { title: "Appel et prière", minutes: 5 },
+      { title: "Prochaine rencontre", minutes: 2 },
+    ],
+  },
+  {
+    id: "fihaonana", label: "Kaonferansa ara-Baiboly", kind: "study", builtin: true,
+    source: "Fandaharana natolotry ny MyProjector.",
+    when: "Fianarana Baiboly sy fitoriana ny Filazantsara",
+    hint: "Ampifanaraho amin’ny lohahevitra sy ny fotoana ananana ny fandaharana.",
+    steps: [
+      { title: "Fandraisana ny mpanatrika", minutes: 5 },
+      { title: "Hira sy vavaka", minutes: 6 },
+      { title: "Famerenana ny lesona teo aloha", minutes: 4 },
+      { title: "Fijoroana ho vavolombelona", minutes: 5 },
+      { title: "Famelabelarana ara-Baiboly", minutes: 35 },
+      { title: "Fanontaniana sy valiny", minutes: 15 },
+      { title: "Antso sy vavaka", minutes: 5 },
+      { title: "Fotoana manaraka", minutes: 2 },
+    ],
+  },
   {
     id: "sabbath-long",
     label: "Culte du sabbat — complet",
@@ -210,6 +275,26 @@ export const BUILTIN_TEMPLATES: ServiceTemplate[] = [
     kind: "divine",
     source: MANUAL,
     steps: SABBATH_LONG,
+    builtin: true,
+  },
+  {
+    id: "madagascar-culte",
+    label: "Fanompoam-pivavahana",
+    when: "Madagasikara · Sabata maraina",
+    hint: "Aorian’ny Sekoly Sabata. Azo ovana araka ny fandaharan’ny fiangonana tsirairay ny filaharana sy ny faharetany.",
+    kind: "divine",
+    source: "Nampifanarahana tamin’ny fandaharana natolotry ny IOUC ho an’ny Mpisantatra (2024, p. 7) sy ny Manuel d’Église (2022, p. 252).",
+    steps: FANOMPOAM_PIVAVAHANA,
+    builtin: true,
+  },
+  {
+    id: "madagascar-sekoly",
+    label: "Sekoly Sabata",
+    when: "Madagasikara · Alohan’ny fanompoam-pivavahana",
+    hint: "Fandaharana ho an’ny kilasy sy ny fiangonana manontolo. Azo ampiana hira na fijoroana ho vavolombelona.",
+    kind: "study",
+    source: "Soso-kevitra avy amin’ny fandaharana PCM an’ny IOUC (Jona 2023, p. 5) sy ny Sabbath School Handbook.",
+    steps: SEKOLY_SABATA,
     builtin: true,
   },
   {
@@ -393,6 +478,8 @@ export function templateItems(template: ServiceTemplate): PlaylistItem[] {
   return template.steps.map((step) => ({
     id: newItemId(),
     title: step.title,
+    minutes: step.minutes,
+    operatorNote: step.note,
     number: "📝",
     type: "custom" as const,
     lyrics: "",

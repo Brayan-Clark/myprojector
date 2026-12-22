@@ -14,6 +14,7 @@ Guides du projet
 
 | Document | Quand l'ouvrir |
 |---|---|
+| [docs/EVENEMENTS.md](docs/EVENEMENTS.md) | Conférences bibliques, vidéos missionnaires, horaires, playbacks, annonces et régie |
 | [docs/PREPARATION.md](docs/PREPARATION.md) | Vérifier et transférer un culte, configurer la télécommande et OBS |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Comprendre comment l'application est faite, où vivent les données, pourquoi certains choix bizarres sont volontaires |
 | [docs/RELEASE.md](docs/RELEASE.md) | Publier une nouvelle version, gérer les clés de signature et la mise à jour automatique |
@@ -97,9 +98,12 @@ npm run tauri dev
 ```bash
 npm test                 # une fois
 npm run test:watch       # en continu pendant le développement
+npm run test:browser     # interface dans un onglet Chrome ou Chromium sans fenêtre
 ```
 
-Les tests portent sur les modules purs de `src/lib` — découpage des diapos,
+Le test navigateur démarre Vite sur l’interface locale et utilise un navigateur déjà installé avec Playwright Core. Définissez `CHROME_PATH` si l’exécutable est ailleurs. Il utilise un profil temporaire et des données fictives. Aucun serveur Tauri ni build de production ne sont nécessaires. Les commandes natives et les catalogues distants sont simulés. Le test couvre les playbacks, les thèmes, les conférences, le chargement à la demande, les ressources malgaches, l’import de diapositives et la réception depuis Adventools. Il reste distinct de la commande de CI.
+
+Les tests de `npm test` portent sur les modules purs de `src/lib` — découpage des diapos,
 références bibliques, carte audio de la Bible, déroulés de culte, conversion
 des leçons. Ils tournent en CI **avant** la construction et bloquent la
 publication. Voir [docs/CULTE.md](docs/CULTE.md) § 6 pour ce qu'ils

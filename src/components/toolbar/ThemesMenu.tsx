@@ -15,12 +15,12 @@ import { Popover } from "./ui";
 
 const presets = [
   ["Sekoly Sabata", "Inter", "#fff2c4", "tree.png", "#123d39"],
-  ["Fotoam-pivavahana", "Lora", "#fff", "sunset.jpg", "#442548"],
+  ["Fotoam-pivavahana", "Lora", "#fff", "sunset.png", "#442548"],
   ["Toriteny", "Merriweather", "#eefffd", "tree.png", "#102749"],
-  ["Fiderana", "Montserrat", "#ffe296", "sunset.jpg", "#632a12"],
-  ["Sainte Cène", "Lora", "#ffdfdb", "sunset.jpg", "#550c21"],
+  ["Fiderana", "Montserrat", "#ffe296", "sunset.png", "#632a12"],
+  ["Sainte Cène", "Lora", "#ffdfdb", "sunset.png", "#550c21"],
   ["Baptême", "Poppins", "#dcf4ff", "tree.png", "#064564"],
-  ["Mariage", "Playfair Display", "#fff0fa", "sunset.jpg", "#70284d"],
+  ["Mariage", "Playfair Display", "#fff0fa", "sunset.png", "#70284d"],
 ];
 
 /**
@@ -166,7 +166,7 @@ export function ThemesMenu({
               duration: 240,
             },
           };
-          const background = saved ? cleanUrl(value.bgImage) : value.bgImage;
+          const background = cleanUrl(value.bgImage);
           return (
             <div key={title} className="min-w-0">
               <button

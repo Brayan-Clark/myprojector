@@ -1,0 +1,60 @@
+# Préparer un événement
+
+Cliquez sur **Agenda ▾** en haut à gauche. L’accueil est facultatif au démarrage. Il indique combien d’éléments ont du contenu. Pour contrôler la disponibilité des fichiers, utilisez **Hors ligne**.
+
+## Conférence, réunion ou sabbat
+
+- Dans **Programme**, choisissez **Conférence biblique** ou **Kaonferansa ara-Baiboly** puis **Ajouter les étapes**. Les étapes s’ajoutent après le programme actuel. Remplissez les repères depuis l’éditeur. Pour une série, enregistrez un fichier par séance.
+- Pour préparer plusieurs lectures à partir de notes, ouvrez **Plan de conférence ou texte partagé par téléphone**. La première ligne de chaque partie sert de titre. Séparez les parties par une ligne contenant uniquement `---`.
+- Sous **Mon sabbat**, sélectionnez la date, la langue, la classe, le modèle et éventuellement Mofon’aina. Le bouton mémorise les préférences et propose les contenus trouvés. Le calcul vise le samedi choisi ou le samedi suivant. Un changement de trimestre peut nécessiter une connexion.
+- Dans **Horaires**, renseignez le début, les durées et les responsables. Une durée nulle ne décale pas la suite. Le bouton **Début de l’intervention** démarre le compteur de l’élément en cours. Les estimations supposent que les durées prévues seront respectées. L’option PDF dépend du dialogue d’impression du système.
+- Les notes de régie ne sont pas projetées. Les fichiers d’agenda et de sauvegarde incluent ces notes. Vérifiez-les avant de communiquer ces fichiers.
+
+## Présentations PowerPoint
+
+Utilisez **Agenda → + → PowerPoint…** pour les fichiers PPT, PPTX, PPS, PPSX, ODP ou PDF. Installez LibreOffice avec Impress si vous souhaitez convertir un fichier bureautique. La conversion s’effectue localement lors de l’ajout. Un PDF déjà exporté peut être utilisé directement.
+
+Sélectionnez la présentation dans l’agenda puis la page voulue dans l’aperçu. Vérifiez les polices et l’ordre avant la conférence. Les animations sont figées. MyProjector essaie de récupérer les vidéos intégrées aux formats PPTX et PPSX. Vérifiez leur correspondance si des diapos ont été déplacées ou masquées. Les vidéos externes doivent être ajoutées séparément.
+
+## Vidéos et récits missionnaires
+
+1. Dans **Mission**, choisissez le catalogue et la période. **Auto** consulte d’abord le malgache, puis le français et enfin l’anglais si nécessaire. La première réponse exploitable est affichée avec sa langue. La liste est actualisée à l’ouverture et au changement de période ou de rubrique. **Actualiser** permet de réessayer immédiatement. Une panne de réseau peut aussi provoquer un repli. Pour exiger le malgache, sélectionnez cette langue manuellement.
+2. Cliquez sur **Consulter**. Cliquez sur le titre puis sur **Consulter la publication**. Les rubriques **Explorer** peuvent avoir plusieurs niveaux.
+3. Ajoutez les textes convertis en diapositives ou téléchargez une vidéo MP4, un document PDF ou une piste MP3. Les lectures des offrandes et la semaine de la famille sont organisées par année. La boîte de confirmation indique le poids si le serveur le fournit. La limite est de 500 Mio par fichier. Un téléchargement terminé est réutilisé à URL identique.
+4. Lisez la vidéo avant la séance pour contrôler le son et l’image sur ce poste. La vidéo reste dans les médias après retrait de l’agenda. Utilisez **Bibliothèque → Stockage** pour la supprimer.
+
+Les sources comprennent les [vidéos Mission Spotlight](https://sabbath-school.adventech.io/api/v3/en/explore/mission-spotlight-2026-04/sections/index.json), les [récits de mission](https://sabbath-school.adventech.io/resources/en/explore/mission-story-readings-2026-04/00-introduction) et [les autres publications Adventech](https://sabbath-school.adventech.io/api/v3/en/explore/index.json). Les liens illustrent un trimestre. L’application recalcule les adresses selon le choix de l’utilisateur. Les cartes et certains blocs interactifs peuvent ne pas être convertis. Le texte garde sa langue de publication.
+
+## Playbacks et hors ligne
+
+Sélectionnez le chant dans l’agenda. **Playback** lance la lecture et la flèche ouvre les options de piste. Le bouton de téléchargement conserve cette version. Une louange réarrangée garde son accompagnement mais l’ordre de la musique reste celui de l’enregistrement.
+
+Dans **Synchronisation**, marquez le début de chaque diapo avec **Alt + R**, panneau ouvert. Corrigez les secondes si nécessaire. Les repères sont enregistrés avec la piste dans l’agenda. Activez **Projeter au rythme du playback** uniquement après répétition. Un changement manuel de diapo reprend la main. Revérifiez les repères après toute modification des paroles ou du découpage. **Exporter** et **Importer les repères** permettent d’échanger leur fichier JSON. Les deux postes doivent avoir le même recueil, la même piste et le même nombre de diapositives. Les paroles et le son restent sur chaque poste.
+
+**Enchaîner les chants** démarre la piste du chant immédiatement suivant si elle est disponible. Le fondu agit sur les premières et dernières secondes. Cette option ne commande pas la projection automatique des paroles du morceau suivant.
+
+Dans **Hors ligne**, analysez l’agenda, cochez les téléchargements souhaités et lancez-les. Ne cochez que les vidéos dont vous avez l’autorisation de téléchargement. Les liens web restent en ligne. Relancez le contrôle après tout changement. Le contrôle de présence des fichiers ne garantit pas la compatibilité des codecs.
+
+## Régie et téléphone
+
+- Verrouillez l’agenda pendant la séance. Annuler et rétablir concernent la liste de la session. Une vidéo YouTube temporaire effacée peut revenir sous forme de lien.
+- Le mode répétition bloque l’ouverture du vidéoprojecteur. Vérifiez séparément la sono, OBS et le retour. Le bouton de secours réaffiche l’accueil configuré.
+- Une fois le retour activé, envoyez un message privé à l’estrade puis effacez-le. Le responsable de l’étape suivante apparaît sur le retour si son nom est renseigné.
+- Depuis Adventools Android, copiez un passage ou un cantique. Dans la [télécommande](PREPARATION.md) ouverte sur le téléphone avec le rôle Prédicateur ou Opérateur, collez-le dans **Envoyer à la régie**. Le poste propose d’ajouter le texte ou de l’ignorer. Les textes ne sont jamais projetés à la réception. Utilisez un réseau privé de confiance.
+
+## Préparer dans Adventools Android
+
+Ouvrez **Outils → MyProjector**. Le bouton **+ MyProjector** dans la fiche d’un chant et dans les actions d’un verset ajoute le contenu au programme local. Réorganisez les interventions et ajoutez vos annonces.
+
+- **Ouvrir la télécommande Wi-Fi** préremplit un brouillon de texte dans le navigateur du téléphone. Indiquez l’adresse IPv4 privée visible sur le PC, par exemple `192.168.1.20:11224`. Vérifiez le poste, entrez le code et attendez l’autorisation du PC. Relisez le brouillon puis envoyez-le. Le texte passe par le fragment d’adresse du navigateur, retiré au chargement de la télécommande. Évitez d’y mettre des textes confidentiels. La limite est de 7 500 caractères.
+- **Partager l’agenda JSON** conserve les références de playback et l’ordre des éléments, y compris pour les programmes longs. Transférez le fichier au PC, puis choisissez **Ouvrir un culte enregistré**. Les pistes audio restent à télécharger sur le PC. L’ouverture du JSON remplace l’agenda après confirmation.
+
+## Stockage externe
+
+Dans **Agenda → Profils**, choisissez **Copier vers un autre disque** et sélectionnez un dossier sur un support de confiance. Arrêtez les téléchargements avant la copie et redémarrez l’application dès qu’elle est terminée. Vos médias, données et fonds sont copiés dans un nouveau dossier. Les outils, les voix et le profil restent sur l’ordinateur. Aucun original n’est supprimé, la copie seule ne libère donc pas d’espace sur le disque interne.
+
+Gardez le support connecté pendant la séance. S’il est absent au démarrage, MyProjector avertit l’opérateur et utilise la copie locale. Les deux bibliothèques ne se synchronisent pas. Le retour au stockage local ne rapatrie pas les ajouts du disque externe. Utilisez le format portable pour conserver les séances avant de changer de support.
+
+## Sauvegardes
+
+Les profils mémorisent les réglages locaux. Pour transférer une séance prête à projeter, préférez le [format portable](PREPARATION.md). **Profils → Exporter une archive ZIP** permet de sauvegarder les dossiers de données, médias et fonds et un fichier de profil sur un autre disque. Choisissez un nouveau fichier et évitez de modifier les contenus pendant la copie. Le ZIP est une sauvegarde non chiffrée à extraire manuellement. Il ne déplace ni ne supprime les originaux. Le profil JSON peut ensuite être importé depuis la bibliothèque. Les chemins absolus peuvent nécessiter une adaptation sur un autre poste.

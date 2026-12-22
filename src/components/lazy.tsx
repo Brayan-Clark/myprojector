@@ -14,14 +14,7 @@ import type { PdfViewerHandle } from "./PdfViewer";
  * ce soit. Sur la machine de référence (Celeron deux cœurs, disque lent),
  * c'est du temps pendant lequel l'opérateur regarde une fenêtre vide.
  *
- * ⚠ CE N'EST PAS DU CHARGEMENT « À LA DEMANDE », et c'est volontaire.
- *
- * Ces composants servent dans la fenêtre de PROJECTION. Attendre le clic sur
- * « projeter » pour aller chercher le code reviendrait à montrer un écran vide
- * à l'assemblée le temps du téléchargement — on aurait déplacé l'attente
- * exactement là où elle est inacceptable. `preloadHeavyViews()` est donc
- * appelé dès que l'application est au repos, bien avant le culte : le gain
- * porte sur le DÉMARRAGE, pas sur les octets jamais chargés.
+ * Précharger uniquement les lecteurs dont l’agenda a besoin.
  */
 
 const loadMarkdownView = () =>
@@ -39,10 +32,10 @@ const PdfViewerLazy = lazy(loadPdfViewer);
  * erreurs ici — si le chargement échoue, c'est au rendu que l'utilisateur doit
  * le voir, avec son message, pas dans une promesse ignorée au démarrage.
  */
-export function preloadHeavyViews(): void {
+export function preloadHeavyViews(markdown:boolean,pdf:boolean): void {
   const run = () => {
-    loadMarkdownView().catch(() => {});
-    loadPdfViewer().catch(() => {});
+    if(markdown)loadMarkdownView().catch(() => {});
+    if(pdf)loadPdfViewer().catch(() => {});
   };
   // `requestIdleCallback` n'existe pas dans WebKitGTK : on retombe sur un
   // délai, assez long pour laisser passer le premier rendu et le chargement

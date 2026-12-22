@@ -1,9 +1,23 @@
+import { cueAt } from "../lib/events";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
-  AlertCircle, Check, Download, Gauge, Loader2, Music2, Pause, Play,
-  Repeat, Square, Trash2, Volume2, VolumeX, WifiOff,
+  AlertCircle,
+  Check,
+  Download,
+  Gauge,
+  Loader2,
+  Music2,
+  Pause,
+  Play,
+  Repeat,
+  Square,
+  Trash2,
+  Volume2,
+  VolumeX,
+  WifiOff,
 } from "lucide-react";
+import type { HymnChoice } from "../lib/library";
 import { trackForSong, type TrackRef } from "../lib/audioTrack";
 
 type Status = "idle" | "loading" | "playing" | "paused" | "error";
@@ -16,27 +30,236 @@ const fmt = (s: number) => {
   return `${m}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 };
 
-/**
- * Lecteur de l'audio associé à l'élément projeté : playback d'un cantique ou
- * chapitre de la Bible malgache.
- *
- * Règle de résolution, tolérante aux pannes de bout en bout :
- *   1. le fichier téléchargé (aucun réseau) ;
- *   2. sinon le flux distant, récupéré par Rust puis lu depuis un blob local
- *      (ni la CSP ni les redirections ne peuvent le bloquer) ;
- *   3. sinon un message explicite — jamais d'exception qui remonte.
- */
-export function AudioPlayer({ song }: { song: any }) {
-  const track = useMemo<TrackRef | null>(() => trackForSong(song), [song]);
+export type PlaybackSync = {
+  count: number;
+  autoStart: boolean;
+  next?: () => void;
+  project: (index: number) => void;
+  save: (file: string, cues: number[]) => void;
+  locked: boolean;
+};
+type PlayerProps = {
+  sync: PlaybackSync;
+  song: any;
+  onChoose: (filename: string) => void;
+};
 
+export function AudioPlayer({ sync, song, onChoose }: PlayerProps) {
+  const ref = useMemo(() => trackForSong(song), [song]);
+  if (!ref) return null;
+  return (
+    <SongPlayer
+      sync={sync}
+      key={
+        song.id + "/" + ref.collection + "/" + (ref.hymnNumber || ref.filename)
+      }
+      song={song}
+      onChoose={onChoose}
+      base={ref}
+    />
+  );
+}
+
+function SongPlayer({
+  sync,
+  song,
+  onChoose,
+  base,
+}: PlayerProps & { base: TrackRef }) {
+  const [choices, setChoices] = useState<HymnChoice[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [open, setOpen] = useState(false);
+  const portable =
+    typeof song.portableAudio === "string" && !!song.portableAudio;
+  const hymn = base.hymnNumber;
+
+  useEffect(() => {
+    if (!hymn || portable) return;
+    let active = true;
+    import("../lib/library")
+      .then(async (lib) => {
+        if (attempt) await lib.fetchPlaybackTracks(base.collection);
+        if (active) return lib.loadHymnChoices(base.collection, hymn);
+      })
+      .then((rows) => {
+        if (active && rows) setChoices(rows);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [hymn, base.collection, portable, attempt]);
+
+  if (hymn && !portable && !choices?.length) {
+    if (!failed && !choices)
+      return (
+        <span className="flex items-center gap-1 text-xs text-indigo-200">
+          <Loader2 size={14} className="animate-spin" /> Playback
+        </span>
+      );
+    return (
+      <button
+        className="text-xs text-gray-400 hover:text-white"
+        title="Actualiser le catalogue audio"
+        onClick={() => {
+          setFailed(false);
+          setChoices(null);
+          retry((n) => n + 1);
+        }}
+      >
+        {failed ? "Playback · Réessayer" : "Aucun playback"}
+      </button>
+    );
+  }
+
+  const choice =
+    choices?.find(
+      (c) => c.filename === (song.playbackFile || song.accompaniment?.filename),
+    ) ||
+    choices?.find((c) => c.path) ||
+    choices?.[0];
+  const track = choice
+    ? {
+        ...base,
+        filename: choice.filename,
+        label: choice.title,
+        directUrl: choice.url || null,
+      }
+    : base;
+  const updatePath = (path?: string) =>
+    setChoices(
+      (rows) =>
+        rows?.map((c) =>
+          c.filename === track.filename ? { ...c, path } : c,
+        ) || null,
+    );
+  return (
+    <Controls
+      sync={{
+        ...sync,
+        autoStart:
+          sync.autoStart &&
+          (!song.playbackFile || song.playbackFile === choice?.filename),
+      }}
+      updatePath={updatePath}
+      key={track.filename}
+      song={song}
+      track={track}
+      open={open}
+      setOpen={setOpen}
+      choices={choices || []}
+      onChoose={onChoose}
+    />
+  );
+}
+
+function Controls({
+  sync,
+  song,
+  updatePath,
+  track,
+  choices,
+  onChoose,
+  open,
+  setOpen,
+}: PlayerProps & {
+  updatePath: (path?: string) => void;
+  track: TrackRef;
+  choices: HymnChoice[];
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}) {
   const [status, setStatus] = useState<Status>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [isOffline, setIsOffline] = useState(false);
-  const [open, setOpen] = useState(false);
-
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(1);
+  const volumeKey = "volume/" + track.collection + "/" + track.filename;
+  const [volume, setVolume] = useState(() =>
+    Math.min(1, Math.max(0, Number(localStorage.getItem(volumeKey) ?? 1))),
+  );
+  const [chain, chainPlay] = useState(sync.autoStart);
+  const [fade, fadePlay] = useState(localStorage.getItem("fadePlay") === "1");
+  const [countdown, count] = useState(0);
+  const generation = useRef(0);
+  const [follow, followTrack] = useState(false);
+  const saved = song.cues?.[track.filename];
+  const marks: number[] =
+    Array.isArray(saved) &&
+    saved.every(
+      (n, i) => Number.isFinite(n) && n >= 0 && (!i || n > saved[i - 1]),
+    )
+      ? saved
+      : [];
+  const last = useRef(-1);
+  const currentSync = useRef({ marks, sync });
+  currentSync.current = { marks, sync };
+  useEffect(() => {
+    if (!follow) return;
+    const el = audioRef.current;
+    if (!el) return;
+    last.current = -1;
+    const update = () => {
+      if (el.paused) return;
+      const { marks, sync } = currentSync.current;
+      const index = cueAt(marks, el.currentTime);
+      if (last.current === index) return;
+      last.current = index;
+      if (index >= 0 && index < sync.count) sync.project(index);
+    };
+    const cancel = () => followTrack(false);
+    el.addEventListener("timeupdate", update);
+    window.addEventListener("manual-slide", cancel);
+    return () => {
+      el.removeEventListener("timeupdate", update);
+      window.removeEventListener("manual-slide", cancel);
+    };
+  }, [follow]);
+  async function shareCues(exporting: boolean) {
+    try {
+      setMessage(null);
+      const { exchangeCues } = await import("../lib/cueFile");
+      const times = await exchangeCues(
+        {
+          collection: track.collection,
+          filename: track.filename,
+          slides: sync.count,
+        },
+        marks,
+        exporting,
+      );
+      if (times && audioRef.current) {
+        followTrack(false);
+        sync.save(track.filename, times);
+      }
+    } catch (e) {
+      setMessage(String(e));
+    }
+  }
+  const mark = () => {
+    const time = audioRef.current?.currentTime ?? 0;
+    if (marks.length < sync.count && time > (marks[marks.length - 1] ?? -1))
+      sync.save(track.filename, [...marks, time]);
+  };
+  useEffect(() => {
+    if (!open || !track.hymnNumber || sync.locked) return;
+    function key(e: KeyboardEvent) {
+      if (
+        e.altKey &&
+        e.code === "KeyR" &&
+        !e.repeat &&
+        !document.querySelector("dialog[open]")
+      ) {
+        e.preventDefault();
+        mark();
+      }
+    }
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
   const [muted, setMuted] = useState(false);
   const [rate, setRate] = useState(1);
   const [loop, setLoop] = useState(false);
@@ -47,7 +270,8 @@ export function AudioPlayer({ song }: { song: any }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const loadedFor = useRef<string | null>(null);
 
-  const trackKey = track ? song?.portableAudio || `${track.collection}/${track.filename}` : null;
+  const trackKey =
+    song?.portableAudio || `${track.collection}/${track.filename}`;
 
   /**
    * Remet l'élément à l'état vierge.
@@ -75,7 +299,11 @@ export function AudioPlayer({ song }: { song: any }) {
         el.removeEventListener("loadedmetadata", onReady);
         // La position ne peut être fixée de façon fiable qu'une fois les
         // métadonnées connues (avant, WebKit ignore l'affectation).
-        try { if (el.currentTime > 0.1) el.currentTime = 0; } catch { /* ignoré */ }
+        try {
+          if (el.currentTime > 0.1) el.currentTime = 0;
+        } catch {
+          /* ignoré */
+        }
         resolve();
       };
       el.addEventListener("loadedmetadata", onReady);
@@ -109,9 +337,13 @@ export function AudioPlayer({ song }: { song: any }) {
   useEffect(() => {
     const el = new Audio();
     el.preload = "none";
-    const onTime = () => { if (openRef.current) setTime(el.currentTime); };
+    const onTime = () => {
+      if (openRef.current) setTime(el.currentTime);
+    };
     const onMeta = () => setDuration(el.duration || 0);
-    const onEnd = () => setStatus(el.loop ? "playing" : "idle");
+    const onEnd = () => {
+      setStatus(el.loop ? "playing" : "idle");
+    };
     const onErr = () => {
       setStatus("error");
       setMessage("Lecture impossible : source illisible.");
@@ -126,67 +358,104 @@ export function AudioPlayer({ song }: { song: any }) {
       el.removeEventListener("loadedmetadata", onMeta);
       el.removeEventListener("ended", onEnd);
       el.removeEventListener("error", onErr);
-      try { el.pause(); el.removeAttribute("src"); el.load(); } catch { /* démontage */ }
+      resetElement(el);
       audioRef.current = null;
     };
   }, []);
 
-  // Réglages appliqués à chaud.
-  useEffect(() => { if (audioRef.current) audioRef.current.volume = volume; }, [volume]);
-  useEffect(() => { if (audioRef.current) audioRef.current.muted = muted; }, [muted]);
-  useEffect(() => { if (audioRef.current) audioRef.current.playbackRate = rate; }, [rate]);
-  useEffect(() => { if (audioRef.current) audioRef.current.loop = loop; }, [loop]);
-
-  // Changer d'élément coupe l'audio précédent.
   useEffect(() => {
     const el = audioRef.current;
-    if (el) resetElement(el);
-    loadedFor.current = null;
-    setStatus("idle"); setMessage(null); setIsOffline(false);
-    setTime(0); setDuration(0); setOpen(false);
-  }, [trackKey]);
+    if (!el) return;
+    function ended() {
+      if (chain && !el?.loop && !document.querySelector("dialog[open]"))
+        sync.next?.();
+    }
+    function adjust() {
+      if (!el || !isFinite(el.duration)) return;
+      el.volume = fade
+        ? volume *
+          Math.max(
+            0,
+            Math.min(
+              1,
+              el.currentTime / 1.5,
+              (el.duration - el.currentTime) / 1.5,
+            ),
+          )
+        : volume;
+    }
+    el.addEventListener("ended", ended);
+    el.addEventListener("timeupdate", adjust);
+    return () => {
+      el.removeEventListener("ended", ended);
+      el.removeEventListener("timeupdate", adjust);
+    };
+  }, [chain, fade, sync, volume]);
+  // Réglages appliqués à chaud.
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = volume;
+  }, [volume]);
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.muted = muted;
+  }, [muted]);
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.playbackRate = rate;
+  }, [rate]);
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.loop = loop;
+  }, [loop]);
 
-  // Présence du fichier hors ligne.
+  // Chaque piste possède son propre lecteur, démonté au changement de piste.
   useEffect(() => {
     let alive = true;
-    if (!track) { setInstalled(false); return; }
-    (async () => {
-      try {
-        const { listInstalled } = await import("../lib/library");
-        const files = await listInstalled("audio", track.collection);
-        if (alive) setInstalled(files.some((f) => f.filename === track.filename));
-      } catch {
+    if (song.portableAudio) {
+      setInstalled(true);
+      return;
+    }
+    if (choices.length) {
+      setInstalled(
+        choices.some((c) => c.filename === track.filename && !!c.path),
+      );
+      return;
+    }
+    import("../lib/library")
+      .then((lib) => lib.listInstalled("audio", track.collection))
+      .then((files) => {
+        if (alive)
+          setInstalled(files.some((f) => f.filename === track.filename));
+      })
+      .catch(() => {
         if (alive) setInstalled(false);
-      }
-    })();
-    return () => { alive = false; };
-  }, [trackKey, track]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [trackKey]);
 
   // Progression du téléchargement.
   useEffect(() => {
     let un: (() => void) | undefined;
-    listen<{ id: string; received: number; total: number }>("library_download_progress", (e) => {
-      if (trackKey && e.payload.id === trackKey) {
-        setDlProgress(e.payload.total > 0 ? Math.round((e.payload.received / e.payload.total) * 100) : 0);
-      }
-    }).then((u) => { un = u; });
-    return () => { if (un) un(); };
+    let disposed = false;
+    listen<{ id: string; received: number; total: number }>(
+      "library_download_progress",
+      (e) => {
+        if (trackKey && e.payload.id === trackKey) {
+          setDlProgress(
+            e.payload.total > 0
+              ? Math.round((e.payload.received / e.payload.total) * 100)
+              : 0,
+          );
+        }
+      },
+    ).then((u) => {
+      if (disposed) u();
+      else un = u;
+    });
+    return () => {
+      disposed = true;
+      un?.();
+    };
   }, [trackKey]);
-
-  if (!track) return null;
-
-  /** URL distante de la piste. Null si introuvable. Ne lève jamais. */
-  const remoteUrl = async (): Promise<string | null> => {
-    if (track.directUrl) return track.directUrl;
-    try {
-      const { resolveHymnAudio } = await import("../lib/library");
-      const found = await resolveHymnAudio(track.playbackCollection!, track.hymnNumber!);
-      return found?.url || null;
-    } catch (e) {
-      console.warn("AudioPlayer: manifeste des playbacks injoignable", e);
-      return null;
-    }
-  };
 
   /** Source lisible : local d'abord, flux ensuite. */
   const resolveSource = async (): Promise<string | null> => {
@@ -195,21 +464,29 @@ export function AudioPlayer({ song }: { song: any }) {
       const { cleanUrl } = await import("../lib/media");
       if (typeof song?.portableAudio === "string") {
         const url = cleanUrl(song.portableAudio);
-        if (url?.startsWith("http://127.0.0.1:")) { setIsOffline(true); return url; }
+        if (url?.startsWith("http://127.0.0.1:")) {
+          setIsOffline(true);
+          return url;
+        }
       }
       const files = await listInstalled("audio", track.collection);
       const local = files.find((f) => f.filename === track.filename);
       if (local) {
         const url = cleanUrl(local.path);
-        if (url) { setIsOffline(true); return url; }
+        if (url) {
+          setIsOffline(true);
+          return url;
+        }
       }
     } catch (e) {
       console.warn("AudioPlayer: recherche locale impossible", e);
     }
 
-    const url = await remoteUrl();
+    const url = track.directUrl;
     if (!url) {
-      setMessage("Audio introuvable — télécharge-le pour l'utiliser hors ligne.");
+      setMessage(
+        "Audio introuvable — télécharge-le pour l'utiliser hors ligne.",
+      );
       return null;
     }
     // Relais local par tranches : la lecture démarre tout de suite au lieu
@@ -224,17 +501,35 @@ export function AudioPlayer({ song }: { song: any }) {
 
   const toggle = async () => {
     const el = audioRef.current;
-    if (!el) return;
+    if (!el || status === "loading") return;
+    const token = ++generation.current;
+    count(0);
+    setOpen(true);
     try {
-      if (status === "playing") { el.pause(); setStatus("paused"); return; }
-      if (status === "paused" && loadedFor.current === trackKey) {
-        await el.play(); setStatus("playing"); return;
+      if (status === "playing") {
+        el.pause();
+        setStatus("paused");
+        return;
       }
-      setStatus("loading"); setMessage(null);
+      if (status === "paused" && loadedFor.current === trackKey) {
+        await el.play();
+        setStatus("playing");
+        return;
+      }
+      setStatus("loading");
+      setMessage(null);
       const src = await resolveSource();
-      if (!src) { setStatus("error"); return; }
+      if (el !== audioRef.current || generation.current !== token) return;
+      if (!src) {
+        setStatus("error");
+        return;
+      }
       await loadFromStart(el, src);
-      el.volume = volume; el.muted = muted; el.playbackRate = rate; el.loop = loop;
+      if (el !== audioRef.current || generation.current !== token) return;
+      el.volume = fade ? 0 : volume;
+      el.muted = muted;
+      el.playbackRate = rate;
+      el.loop = loop;
       await el.play();
       setTime(el.currentTime);
       loadedFor.current = trackKey;
@@ -243,19 +538,43 @@ export function AudioPlayer({ song }: { song: any }) {
     } catch (e) {
       console.warn("AudioPlayer: lecture refusée", e);
       setStatus("error");
-      setMessage(`Lecture impossible : ${e instanceof Error ? e.message : String(e)}`);
+      setMessage(
+        `Lecture impossible : ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   };
 
   const stop = () => {
     const el = audioRef.current;
     if (!el) return;
+    generation.current++;
+    count(0);
+    followTrack(false);
     el.pause();
-    try { el.currentTime = 0; } catch { /* métadonnées absentes */ }
+    try {
+      el.currentTime = 0;
+    } catch {
+      /* métadonnées absentes */
+    }
     setTime(0);
     setStatus("idle");
   };
 
+  useEffect(() => {
+    if (!sync.autoStart) return;
+    const timer = setTimeout(() => {
+      if (!document.querySelector("dialog[open]")) void toggle();
+    }, 150);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!countdown) return;
+    const timer = setTimeout(
+      () => (countdown === 1 ? void toggle() : count(countdown - 1)),
+      1000,
+    );
+    return () => clearTimeout(timer);
+  }, [countdown]);
   const seek = (v: number) => {
     const el = audioRef.current;
     if (!el || !isFinite(el.duration)) return;
@@ -265,18 +584,27 @@ export function AudioPlayer({ song }: { song: any }) {
 
   const downloadOffline = async () => {
     setMessage(null);
-    const url = await remoteUrl();
-    if (!url) { setMessage("Impossible de retrouver l'URL de cette piste."); return; }
+    const url = track.directUrl;
+    if (!url) {
+      setMessage("Impossible de retrouver l'URL de cette piste.");
+      return;
+    }
     setDlProgress(0);
     try {
       const { downloadFile } = await import("../lib/library");
-      await downloadFile({
-        url, kind: "audio", filename: track.filename,
-        id: trackKey!, collection: track.collection,
+      const path = await downloadFile({
+        url,
+        kind: "audio",
+        filename: track.filename,
+        id: trackKey!,
+        collection: track.collection,
       });
+      updatePath(path);
       setInstalled(true);
     } catch (e) {
-      setMessage(`Téléchargement échoué : ${e instanceof Error ? e.message : String(e)}`);
+      setMessage(
+        `Téléchargement échoué : ${e instanceof Error ? e.message : String(e)}`,
+      );
     } finally {
       setDlProgress(null);
     }
@@ -286,69 +614,231 @@ export function AudioPlayer({ song }: { song: any }) {
     try {
       const { removeInstalled } = await import("../lib/library");
       await removeInstalled("audio", track.filename, track.collection);
+      updatePath();
       setInstalled(false);
     } catch (e) {
-      setMessage(`Suppression impossible : ${e instanceof Error ? e.message : String(e)}`);
+      setMessage(
+        `Suppression impossible : ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   };
 
   return (
-    <div className="relative flex items-center gap-1">
+    <div className="relative flex shrink-0 items-center gap-0.5">
       <button
         onClick={toggle}
         disabled={status === "loading"}
         title={status === "playing" ? "Pause" : `Lire l'audio — ${track.label}`}
         className={`flex items-center gap-1.5 rounded-l px-2.5 py-1 text-xs font-semibold transition ${
-          status === "playing" ? "bg-emerald-600 text-white hover:bg-emerald-500"
-          : status === "error" ? "bg-[#202225] text-red-400 hover:bg-[#282a2e]"
-          : "bg-[#202225] text-gray-300 hover:bg-[#282a2e] hover:text-white"
+          status === "playing"
+            ? "bg-emerald-600 text-white hover:bg-emerald-500"
+            : status === "error"
+              ? "bg-[#202225] text-red-400 hover:bg-[#282a2e]"
+              : "bg-[#202225] text-gray-300 hover:bg-[#282a2e] hover:text-white"
         }`}
       >
-        {status === "loading" ? <Loader2 size={12} className="animate-spin" />
-          : status === "playing" ? <Pause size={12} />
-          : status === "error" ? <AlertCircle size={12} />
-          : <Play size={12} />}
-        <Music2 size={12} className="opacity-60" />
+        {status === "loading" ? (
+          <Loader2 size={12} className="animate-spin" />
+        ) : status === "playing" ? (
+          <Pause size={12} />
+        ) : status === "error" ? (
+          <AlertCircle size={12} />
+        ) : (
+          <Play size={12} />
+        )}
+        {track.hymnNumber ? (
+          "Playback"
+        ) : (
+          <Music2 size={12} className="opacity-60" />
+        )}
       </button>
 
       <button
         onClick={() => setOpen(!open)}
         title="Options de lecture"
         className={`rounded-r px-1.5 py-1 text-xs transition ${
-          open ? "bg-[#5865f2] text-white" : "bg-[#202225] text-gray-400 hover:bg-[#282a2e] hover:text-white"
+          open
+            ? "bg-[#5865f2] text-white"
+            : "bg-[#202225] text-gray-400 hover:bg-[#282a2e] hover:text-white"
         }`}
       >
-        ⋯
+        {choices.length > 1 ? choices.length + " ▾" : "⋯"}
       </button>
 
       {installed && (
-        <span title="Disponible hors ligne" className="ml-1 text-emerald-500"><Check size={12} /></span>
+        <span title="Disponible hors ligne" className="ml-1 text-emerald-500">
+          <Check size={12} />
+        </span>
       )}
       {!installed && status === "playing" && !isOffline && (
-        <span title="Lecture en ligne" className="ml-1 text-amber-500"><WifiOff size={12} /></span>
+        <span title="Lecture en ligne" className="ml-1 text-amber-500">
+          <WifiOff size={12} />
+        </span>
       )}
 
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-2 w-80 rounded-lg border border-[#202225] bg-[#2f3136] p-3 shadow-2xl shadow-black/50">
-          <p className="mb-2 truncate text-[11px] font-bold text-gray-200" title={track.label}>{track.label}</p>
+        <div className="absolute left-1/2 -translate-x-1/2 top-full z-50 mt-2 max-h-[70vh] overflow-y-auto w-80 rounded-lg border border-[#202225] bg-[#2f3136] p-3 shadow-2xl shadow-black/50">
+          {track.hymnNumber && (
+            <details className="text-xs text-indigo-200 mb-2">
+              <summary className="cursor-pointer">
+                Synchronisation · {marks.length}/{sync.count}
+              </summary>
+              <p className="my-2">
+                Pendant la lecture, marquez le début de chaque diapo avec Alt +
+                R. Les repères suivent la piste dans l’agenda.
+              </p>
+              <div className="flex gap-3">
+                <button
+                  disabled={sync.locked || marks.length >= sync.count}
+                  onClick={mark}
+                >
+                  Marquer {fmt(time)}
+                </button>
+                <button
+                  disabled={sync.locked || !marks.length}
+                  onClick={() => sync.save(track.filename, marks.slice(0, -1))}
+                >
+                  Retirer le dernier
+                </button>
+              </div>
+              <div className="my-2 flex justify-between">
+                <button
+                  disabled={sync.locked || status === "playing"}
+                  onClick={() => shareCues(false)}
+                >
+                  Importer les repères
+                </button>
+                <button
+                  disabled={!marks.length}
+                  onClick={() => shareCues(true)}
+                >
+                  Exporter
+                </button>
+              </div>
+              <div className="max-h-24 overflow-auto">
+                {marks.map((t, i) => (
+                  <label key={i} className="block">
+                    Diapo {i + 1} ·{" "}
+                    <input
+                      className="bg-black/40 w-20"
+                      disabled={sync.locked}
+                      type="number"
+                      step=".1"
+                      min={0}
+                      value={Number(t.toFixed(2))}
+                      onChange={(e) => {
+                        const v = +e.target.value;
+                        if (
+                          v >= 0 &&
+                          v > (marks[i - 1] ?? -1) &&
+                          v < (marks[i + 1] ?? Infinity)
+                        )
+                          sync.save(
+                            track.filename,
+                            marks.map((n, j) => (j === i ? v : n)),
+                          );
+                      }}
+                    />{" "}
+                    s
+                  </label>
+                ))}
+              </div>
+              <label className="flex gap-2 my-2">
+                <input
+                  type="checkbox"
+                  disabled={!marks.length}
+                  checked={follow}
+                  onChange={(e) => followTrack(e.target.checked)}
+                />{" "}
+                Projeter au rythme du playback
+              </label>
+            </details>
+          )}
+          {choices.length > 1 && (
+            <label className="mb-3 block text-xs text-indigo-200">
+              Choisir le playback
+              <select
+                className="mt-1 block w-full rounded bg-[#191d30] p-2 text-white"
+                disabled={sync.locked || dlProgress !== null}
+                value={track.filename}
+                onChange={(e) => onChoose(e.target.value)}
+              >
+                {choices.map((c, i) => (
+                  <option key={c.filename} value={c.filename}>
+                    {i + 1} · {c.title}
+                    {c.path ? " · Hors ligne" : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <p
+            className="mb-2 truncate text-[11px] font-bold text-gray-200"
+            title={track.label}
+          >
+            {track.label}
+          </p>
 
+          {track.hymnNumber && (
+            <div className="flex flex-wrap gap-2 text-xs mb-2 text-indigo-100">
+              {sync.next && (
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={chain}
+                    onChange={(e) => chainPlay(e.target.checked)}
+                  />{" "}
+                  Enchaîner les chants
+                </label>
+              )}
+              <label>
+                <input
+                  type="checkbox"
+                  checked={fade}
+                  onChange={(e) => {
+                    fadePlay(e.target.checked);
+                    localStorage.fadePlay = e.target.checked ? "1" : "0";
+                  }}
+                />{" "}
+                Fondu
+              </label>
+              {status === "idle" && (
+                <button onClick={() => count(countdown ? 0 : 3)}>
+                  {countdown ? "Annuler · " + countdown : "Départ dans 3 s"}
+                </button>
+              )}
+            </div>
+          )}
           {/* Progression */}
           <input
-            type="range" min={0} max={duration || 0} step={0.5} value={time}
+            type="range"
+            min={0}
+            max={duration || 0}
+            step={0.5}
+            value={time}
             onChange={(e) => seek(parseFloat(e.target.value))}
             disabled={!duration}
             className="h-1 w-full cursor-pointer accent-[#5865f2]"
           />
           <div className="mb-3 flex justify-between text-[10px] tabular-nums text-gray-500">
-            <span>{fmt(time)}</span><span>{fmt(duration)}</span>
+            <span>{fmt(time)}</span>
+            <span>{fmt(duration)}</span>
           </div>
 
           {/* Transport */}
           <div className="mb-3 flex items-center gap-2">
-            <button onClick={toggle} className="rounded bg-[#5865f2] p-1.5 text-white transition hover:bg-[#4752c4]">
+            <button
+              onClick={toggle}
+              title={status === "playing" ? "Pause" : "Lire la piste"}
+              className="rounded bg-[#5865f2] p-1.5 text-white transition hover:bg-[#4752c4]"
+            >
               {status === "playing" ? <Pause size={13} /> : <Play size={13} />}
             </button>
-            <button onClick={stop} title="Arrêter" className="rounded bg-[#202225] p-1.5 text-gray-300 transition hover:text-white">
+            <button
+              onClick={stop}
+              title="Arrêter"
+              className="rounded bg-[#202225] p-1.5 text-gray-300 transition hover:text-white"
+            >
               <Square size={13} />
             </button>
             <button
@@ -360,12 +850,26 @@ export function AudioPlayer({ song }: { song: any }) {
             </button>
 
             <div className="ml-auto flex items-center gap-1.5">
-              <button onClick={() => setMuted(!muted)} title={muted ? "Rétablir le son" : "Couper le son"} className="text-gray-400 transition hover:text-white">
+              <button
+                onClick={() => setMuted(!muted)}
+                title={muted ? "Rétablir le son" : "Couper le son"}
+                className="text-gray-400 transition hover:text-white"
+              >
                 {muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
               </button>
               <input
-                type="range" min={0} max={1} step={0.05} value={muted ? 0 : volume}
-                onChange={(e) => { setVolume(parseFloat(e.target.value)); setMuted(false); }}
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                onChange={(e) => {
+                  setVolume(parseFloat(e.target.value));
+                  try {
+                    localStorage.setItem(volumeKey, e.target.value);
+                  } catch {}
+                  setMuted(false);
+                }}
                 className="h-1 w-16 cursor-pointer accent-[#5865f2]"
               />
             </div>
@@ -379,7 +883,9 @@ export function AudioPlayer({ song }: { song: any }) {
                 key={s}
                 onClick={() => setRate(s)}
                 className={`rounded px-2 py-0.5 text-[10px] font-bold transition ${
-                  rate === s ? "bg-[#5865f2] text-white" : "bg-[#202225] text-gray-400 hover:text-white"
+                  rate === s
+                    ? "bg-[#5865f2] text-white"
+                    : "bg-[#202225] text-gray-400 hover:text-white"
                 }`}
               >
                 {s}×
@@ -392,21 +898,34 @@ export function AudioPlayer({ song }: { song: any }) {
             {dlProgress !== null ? (
               <div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full bg-[#5865f2] transition-[width]" style={{ width: `${dlProgress}%` }} />
+                  <div
+                    className="h-full bg-[#5865f2] transition-[width]"
+                    style={{ width: `${dlProgress}%` }}
+                  />
                 </div>
-                <p className="mt-1 text-[10px] text-gray-400">Téléchargement… {dlProgress} %</p>
+                <p className="mt-1 text-[10px] text-gray-400">
+                  Téléchargement… {dlProgress} %
+                </p>
               </div>
             ) : installed ? (
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-400">
                   <Check size={11} /> Disponible hors ligne
                 </span>
-                <button onClick={removeOffline} className="flex items-center gap-1 rounded px-2 py-1 text-[10px] text-gray-500 transition hover:bg-red-500/15 hover:text-red-400">
-                  <Trash2 size={11} /> Retirer
-                </button>
+                {!song.portableAudio && (
+                  <button
+                    onClick={removeOffline}
+                    className="flex items-center gap-1 rounded px-2 py-1 text-[10px] text-gray-500 transition hover:bg-red-500/15 hover:text-red-400"
+                  >
+                    <Trash2 size={11} /> Retirer
+                  </button>
+                )}
               </div>
             ) : (
-              <button onClick={downloadOffline} className="flex items-center gap-1.5 rounded bg-[#202225] px-2.5 py-1.5 text-[10px] font-bold text-gray-300 transition hover:bg-[#5865f2] hover:text-white">
+              <button
+                onClick={downloadOffline}
+                className="flex items-center gap-1.5 rounded bg-[#202225] px-2.5 py-1.5 text-[10px] font-bold text-gray-300 transition hover:bg-[#5865f2] hover:text-white"
+              >
                 <Download size={11} /> Télécharger pour le hors ligne
               </button>
             )}

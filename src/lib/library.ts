@@ -2,6 +2,7 @@
 // `data`). Tout est optionnel : rien n'est téléchargé sans action explicite de
 // l'utilisateur, et l'application fonctionne entièrement sans.
 
+import { belongsToHymn } from "./audioTrack";
 import { invoke } from "@tauri-apps/api/core";
 
 export const DATA_BASE =
@@ -34,6 +35,8 @@ export interface PlaybackCollection {
   color?: string;
 }
 export interface PlaybackTrack {
+  variant?: boolean;
+  unlinked?: boolean;
   id: string;
   /** Numéro du cantique dans le recueil — c'est LUI qui fait le lien, pas `id`. */
   c_num?: string;
@@ -115,7 +118,9 @@ async function getJson<T>(path: string, key: string): Promise<Cached<T>> {
   try {
     // Cache-buster : GitHub sert les manifestes via un CDN qui garde longtemps
     // les anciennes versions.
-    const res = await fetch(`${DATA_BASE}/${path}?c=${Date.now()}`);
+    const res = await fetch(`${DATA_BASE}/${path}?c=${Date.now()}`,
+      path.startsWith("audio/playbacks/") && typeof AbortSignal.timeout === "function"
+        ? { signal: AbortSignal.timeout(12000) } : undefined);
     if (!res.ok) throw new Error(`${path} : HTTP ${res.status}`);
     const text = await res.text();
     const data = JSON.parse(text) as T;
@@ -140,8 +145,39 @@ export const fetchDocsManifest = () =>
 export const fetchPlaybackCollections = () =>
   getJson<PlaybackCollection[]>("audio/playbacks/manifest.json", "audio-collections");
 
-export const fetchPlaybackTracks = (id: string) =>
-  getJson<PlaybackTrack[]>(`audio/playbacks/${id}.json`, cacheKey(`audio-tracks-${id}`));
+const trackCache = new Map<string, PlaybackTrack[]>();
+const pendingTracks = new Map<string, Promise<Cached<PlaybackTrack[]>>>();
+const trackKey = (id: string) => cacheKey(`audio-tracks-${id}`);
+const trackNumber = (t: PlaybackTrack) => String(t.c_num || t.id || "").trim();
+
+// Un même c_num peut désigner plusieurs arrangements. L’id est stable même
+// si le catalogue change d’ordre. Les chants uniques gardent leur ancien nom.
+export function indexTracks(rows: PlaybackTrack[]): PlaybackTrack[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const n = trackNumber(row);
+    counts.set(n, (counts.get(n) || 0) + 1);
+  }
+  // Dans un catalogue mixte, un id de piste seul n’est pas un numéro de chant.
+  const numbered = rows.some(t => String(t.c_num ?? "").trim());
+  return rows.map(t => ({
+    ...t, variant: counts.get(trackNumber(t))! > 1,
+    unlinked: numbered && !String(t.c_num ?? "").trim(),
+  }));
+}
+
+export function fetchPlaybackTracks(id: string) {
+  const pending = pendingTracks.get(id);
+  if (pending) return pending;
+  const request = getJson<PlaybackTrack[]>(`audio/playbacks/${id}.json`, trackKey(id))
+    .then(({ data, stale }) => {
+      const tracks = indexTracks(data);
+      trackCache.set(id, tracks);
+      return { data: tracks, stale };
+    }).finally(() => pendingTracks.delete(id));
+  pendingTracks.set(id, request);
+  return request;
+}
 
 /**
  * Manifeste des trimestres Mofon'aina.
@@ -196,8 +232,8 @@ export function docFileName(doc: DocItem): string {
 /** Nom de fichier local d'une piste : le numéro de cantique, pour retrouver
  *  l'audio d'un chant sans relire le manifeste distant. */
 export function trackFileName(track: PlaybackTrack): string {
-  const num = (track.c_num || track.id || "").toString().trim();
-  return `${num}.mp3`;
+  const num = trackNumber(track);
+  return track.variant ? `${num}--${track.id}.mp3` : `${num}.mp3`;
 }
 
 export function formatBytes(n: number): string {
@@ -226,59 +262,52 @@ export function meditationToLyrics(m: Meditation): string {
   return [`${m.verset_texte}\n(${m.verset_reference})`, ...paragraphs].join("\n\n");
 }
 
-/**
- * Retrouve la piste audio d'un cantique.
- * Le lien se fait par `c_num` (le numéro du chant), PAS par `id` : dans
- * fihirana-adventista l'entrée id=300 correspond au cantique n°324.
- */
-export async function resolveHymnAudio(
-  collection: string,
-  number: string
-): Promise<PlaybackTrack | null> {
-  const { data: tracks } = await fetchPlaybackTracks(collection);
-  const n = String(number).trim();
-  return tracks.find((t) => String(t.c_num ?? t.id).trim() === n) || null;
+export interface HymnChoice {
+  filename: string;
+  title: string;
+  url?: string;
+  path?: string;
 }
 
-/**
- * Piste déjà téléchargée pour un cantique, SANS toucher au réseau.
- *
- * Le nom de fichier local est `<numéro>.mp3` : on retrouve donc l'audio d'un
- * chant sans le catalogue distant. C'est ce qui permet d'ajouter un playback à
- * l'agenda hors ligne, alors qu'avant l'échec du manifeste faisait croire que
- * le fichier n'existait pas.
- */
-export async function localHymnAudio(
-  collection: string,
-  number: string
-): Promise<{ path: string; filename: string } | null> {
-  const filename = `${String(number).trim()}.mp3`;
-  const files = await listInstalled("audio", collection).catch(() => [] as LibraryFile[]);
-  const found = files.find((f) => f.filename === filename);
-  return found ? { path: found.path, filename } : null;
-}
-
-/** Source lisible d'une piste : le fichier local s'il existe, sinon le flux en ligne. */
-export async function hymnAudioSource(
-  collection: string,
-  track: PlaybackTrack
-): Promise<{ src: string; offline: boolean }> {
-  try {
-    const files = await listInstalled("audio", collection);
-    const local = files.find((f) => f.filename === trackFileName(track));
-    if (local) {
-      const { cleanUrl } = await import("./media");
-      const url = cleanUrl(local.path);
-      if (url) return { src: url, offline: true };
-    }
-  } catch (e) {
-    console.warn("hymnAudioSource: lecture locale impossible", e);
+export function hymnChoices(tracks: PlaybackTrack[], number: string, files: LibraryFile[]): HymnChoice[] {
+  const matches = new Map<string, HymnChoice>();
+  for (const track of tracks) {
+    if (track.unlinked || trackNumber(track) !== number) continue;
+    const filename = trackFileName(track);
+    if (belongsToHymn(filename, number))
+      matches.set(filename, { filename, title: track.title, url: track.url });
   }
-  // Pas de fichier local : on passe par le relais, PAS par l'URL distante.
-  // Celle-ci est refusée par la CSP de l'application (`media-src` ne liste que
-  // le serveur local), et les hôtes qui redirigent — Google Drive notamment —
-  // la font échouer de toute façon. Le relais sert la piste par tranches, donc
-  // la lecture démarre sans attendre le fichier entier.
-  const { audioRelayUrl } = await import("./media");
-  return { src: audioRelayUrl(track.url), offline: false };
+  for (const file of files) {
+    if (!belongsToHymn(file.filename, number)) continue;
+    if (tracks.some(t => t.unlinked && trackFileName(t) === file.filename)) continue;
+    const known = matches.get(file.filename);
+    // Un ancien fichier 9.mp3 peut contenir n’importe laquelle des variantes.
+    matches.set(file.filename, {
+      filename: file.filename, title: "Piste locale · " + file.filename,
+      ...known, path: file.path,
+    });
+  }
+  return Array.from(matches.values());
+}
+
+// À l’ouverture d’un recueil, une seule lecture du catalogue suffit.
+// La bibliothèque reste le point d’actualisation des catalogues en cache.
+export async function loadHymnChoices(collection: string, number: string): Promise<HymnChoice[]> {
+  const files = await listInstalled("audio", collection).catch(() => []);
+  let tracks = trackCache.get(collection);
+  if (!tracks) {
+    try {
+      const cached = await readCache(trackKey(collection));
+      if (cached) {
+        tracks = indexTracks(JSON.parse(cached));
+        trackCache.set(collection, tracks);
+      }
+    } catch { /* un catalogue illisible sera rechargé */ }
+  }
+  if (!tracks?.length) {
+    const local = hymnChoices([], number, files);
+    if (local.length) return local;
+    tracks = (await fetchPlaybackTracks(collection)).data;
+  }
+  return hymnChoices(tracks, number, files);
 }

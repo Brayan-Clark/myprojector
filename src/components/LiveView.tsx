@@ -214,7 +214,7 @@ export function LiveView() {
   /* Vrai pour un texte biblique : la première ligne porte alors le numéro du
      verset, qui part dans l'entête au lieu d'être projetée. (Le placement de
      l'entête, lui, ne dépend plus du type de contenu — voir lib/header.ts.) */
-  const [bgImage, setBgImage] = useState<string>(() => localStorage.getItem('live_bg') || "/backgrounds/sunset.jpg");
+  const [bgImage, setBgImage] = useState<string>(() => localStorage.getItem('live_bg') || "/backgrounds/sunset.png");
   // Traitement du fond (luminosité, flou, voile). Lu depuis localStorage à
   // l'ouverture : la fenêtre doit s'afficher déjà correcte, avant le premier
   // évènement du contrôleur.

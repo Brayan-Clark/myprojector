@@ -13,7 +13,7 @@ Pour une première utilisation, ouvrir **Guide et raccourcis**. Les trois étape
 ## Avant de partir
 
 1. Ajouter les chants, passages et médias à l’agenda. La recherche utilise l’agenda et les bases favorites. Pour chaque catégorie sans favori, elle utilise la première base disponible. Les flèches haut et bas sélectionnent un résultat. Entrée l’ouvre en aperçu.
-2. Pour préparer une louange, sélectionner un chant puis ouvrir **Louange**. Cliquer sur les strophes dans l’ordre voulu, autant de fois que nécessaire. Cliquer sur un numéro dans la séquence pour retirer cette occurrence. **Ajouter à l’agenda** crée une copie sous forme de texte libre.
+2. Pour préparer une louange, sélectionner un chant puis ouvrir **Louange**. Cliquer sur les strophes dans l’ordre voulu, autant de fois que nécessaire. Cliquer sur un numéro dans la séquence pour retirer cette occurrence. **Ajouter à l’agenda** crée une copie sous forme de texte libre avec le playback du cantique quand il existe.
 3. Dans **Vérifier**, choisir **Voir les alertes** pour isoler les problèmes, puis **Revérifier** après correction. Cliquer sur une ligne pour ouvrir l’élément. Les vérifications portent sur les écrans détectés, les médias locaux, les contenus en ligne, les références de début et de fin et la longueur des diapos. L’alerte de longueur est une estimation. Tester les codecs et la lisibilité sur le projecteur avant la séance.
 4. Utiliser **Exporter le culte portable** pour enregistrer un fichier `.myprojector`. Le sélecteur **Ouvrir un culte enregistré** reconnaît aussi ce format. Les fichiers JSON existants restent compatibles.
 

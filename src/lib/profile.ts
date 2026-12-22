@@ -20,6 +20,8 @@ const SETTINGS_KEYS = [
   "tickerSettings",
   "favoriteDbs",
   "currentPlaylist",
+  "appThemes", "stageSettings", "announcements", "serviceTemplates",
+  "language", "church", "eventPrefs", "eventTime", "churchProfiles",
 ];
 
 export interface Profile {

@@ -109,6 +109,10 @@ function sanitizeItems(raw: unknown): { items: PlaylistItem[]; dropped: number }
     let id = typeof item.id === "string" && item.id ? item.id : newItemId();
     if (seen.has(id)) id = newItemId();
     seen.add(id);
+    for(const key of ["operatorNote","speaker","playbackFile"]){
+      if(typeof item[key]!=="string")delete item[key];
+    }
+    if(typeof item.minutes!=="number"||!Number.isFinite(item.minutes))delete item.minutes;
     items.push({ ...(item as any), id } as PlaylistItem);
   }
 

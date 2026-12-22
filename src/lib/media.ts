@@ -53,6 +53,12 @@ const KNOWN_DIRS = ["/backgrounds/", "/media/", "/data/"];
 export function cleanUrl(url?: string | null): string | undefined {
   if (!url || url === "null") return undefined;
 
+  // Les deux fonds intégrés sont livrés par Vite, y compris quand le
+  // dossier personnel ne contient aucune image. Les anciens thèmes ont
+  // enregistré sunset.jpg alors que le fichier fourni est un PNG.
+  if (url === "/backgrounds/sunset.jpg") return "/backgrounds/sunset.png";
+  if (url === "/backgrounds/sunset.png" || url === "/backgrounds/tree.png") return url;
+
   // Already a usable URL/scheme — leave untouched.
   if (/^(data:|blob:|asset:|https?:|tauri:)/i.test(url)) return url;
 
@@ -60,9 +66,11 @@ export function cleanUrl(url?: string | null): string | undefined {
   const normalised = url.replace(/\\/g, "/");
 
   // 1) Preferred: cut the path at a known sub-folder, independent of appDataPath.
-  let relative: string | null = null;
+  const root=localStorage.getItem("appDataPath")?.replace(/\\/g,"/");
+  let relative: string | null = root && normalised.startsWith(root+"/") ? normalised.slice(root.length+1):null;
   for (const seg of KNOWN_DIRS) {
-    const idx = normalised.indexOf(seg);
+    if(relative!==null)break;
+    const idx = normalised.lastIndexOf(seg);
     if (idx !== -1) {
       relative = normalised.slice(idx + 1); // keep "backgrounds/…"
       break;

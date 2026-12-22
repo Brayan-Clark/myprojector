@@ -42,7 +42,7 @@ import {
   serializeService,
 } from "../lib/service";
 import { listInstalled, type LibraryFile } from "../lib/library";
-import { trackForSong } from "../lib/audioTrack";
+import { belongsToHymn, trackForSong } from "../lib/audioTrack";
 import type { ThemeValue } from "../lib/themes";
 import { cleanUrl } from "../lib/media";
 import { fold } from "../lib/fold";
@@ -134,9 +134,10 @@ export default function ServiceDesk({
         ref.collection,
         listInstalled("audio", ref.collection),
       );
-    return (await collections.current.get(ref.collection))?.find(
-      (f) => f.filename === ref.filename,
-    )?.path;
+    const files = await collections.current.get(ref.collection);
+    const exact = files?.find(f => f.filename === ref.filename);
+    if (exact || !ref.hymnNumber || item.accompaniment?.filename || ("playbackFile" in item && item.playbackFile)) return exact?.path;
+    return files?.find(f => belongsToHymn(f.filename, ref.hymnNumber!))?.path;
   }
   const tr = (fr: string, mg: string, en: string) =>
     lang === "fr" ? fr : lang === "mg" ? mg : en;

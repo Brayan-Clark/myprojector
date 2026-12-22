@@ -212,7 +212,7 @@ async function fetchFirst(urls: string[]): Promise<any> {
   for (const url of urls) {
     try {
       const sep = url.includes("?") ? "&" : "?";
-      const res = await fetch(`${url}${sep}t=${Date.now()}`);
+      const res = await fetch(`${url}${sep}t=${Date.now()}`, { signal: AbortSignal.timeout?.(10000) });
       if (!res.ok) { lastError = new Error(`HTTP ${res.status}`); continue; }
       return await res.json();
     } catch (e) {
@@ -234,7 +234,7 @@ function hostsFor(path: string): string[] {
   const hosts = inverseFirst
     ? ["inverse.sspmadventist.org", "absg.sspmadventist.org"]
     : ["absg.sspmadventist.org", "inverse.sspmadventist.org"];
-  return hosts.map((h) => `https://${h}/api/v3/${path}`);
+  return [...hosts,"sabbath-school.adventech.io"].map((h) => `https://${h}/api/v3/${path}`);
 }
 
 /** Toutes les langues disponibles. */

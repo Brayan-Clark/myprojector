@@ -17,7 +17,7 @@ import {
   coversToday, dateRange, fetchIndex, fetchLesson, fetchLessons, isoDate,
 } from "./sabbathSchool";
 import { listInstalled, meditationToLyrics, readInstalledJson, type MofonainaFile } from "./library";
-import { BUILTIN_TEMPLATES, templateItems } from "./serviceTemplates";
+import { findTemplate, templateItems } from "./serviceTemplates";
 
 /** Ce que la génération a réussi à réunir, et ce qui manque. */
 export interface SabbathPlan {
@@ -68,7 +68,7 @@ export interface PlanParts {
  * l'opérateur doit voir ce que la génération a trouvé, pas neuf repères vides
  * qu'il faut faire défiler.
  */
-export function assembleSabbathPlan(date: string, parts: PlanParts): SabbathPlan {
+export function assembleSabbathPlan(date: string, parts: PlanParts, templateId = "sabbath-long", includeMeditation = true): SabbathPlan {
   const items: PlaylistItem[] = [];
   const included: string[] = [];
   const missing: string[] = [];
@@ -86,7 +86,7 @@ export function assembleSabbathPlan(date: string, parts: PlanParts): SabbathPlan
     missing.push("La leçon de l'École du Sabbat n'a pas pu être récupérée.");
   }
 
-  if (parts.meditation) {
+  if (includeMeditation && parts.meditation) {
     items.push({
       id: newItemId(),
       title: parts.meditation.title,
@@ -96,13 +96,13 @@ export function assembleSabbathPlan(date: string, parts: PlanParts): SabbathPlan
     });
     included.push(`Mofon'aina : ${parts.meditation.title}`);
   } else {
-    missing.push("Aucune méditation Mofon'aina pour cette date (trimestre non installé ?).");
+    if (includeMeditation) missing.push("Aucune méditation Mofon'aina pour cette date (trimestre non installé ?).");
   }
 
   // L'ordre LONG : c'est celui que le Manuel d'Église détaille, et une
   // étape en trop se supprime plus vite qu'une étape oubliée ne se
   // retrouve.
-  const template = BUILTIN_TEMPLATES.find((t) => t.id === "sabbath-long");
+  const template = findTemplate(templateId);
   if (template) {
     items.push(...templateItems(template));
     included.push(`Déroulé du culte : ${template.steps.length} étapes`);
@@ -158,9 +158,11 @@ export function pickQuarterly<T extends { index: string; startDate?: string; end
 }
 
 /** Leçon de la semaine pour une langue donnée. */
-async function findLesson(lang: string, date: string): Promise<PlanParts["lesson"]> {
+async function findLesson(lang: string, date: string, group?: string): Promise<PlanParts["lesson"]> {
   const { data: index } = await fetchIndex(lang);
-  const quarterly = pickQuarterly(index.quarterlies, lang);
+  const pool = index.quarterlies.filter(q => (!group || q.groupTitle === group)
+    && (isoDate(q.startDate) || "") <= date && (isoDate(q.endDate) || "9999") >= date);
+  const quarterly = pickQuarterly(pool, lang);
   if (!quarterly) return undefined;
 
   const { data: lessons } = await fetchLessons(quarterly.index);
@@ -169,7 +171,7 @@ async function findLesson(lang: string, date: string): Promise<PlanParts["lesson
       const start = isoDate(l.startDate);
       const end = isoDate(l.endDate);
       return start && end && start <= date && date <= end;
-    }) ?? lessons[0];
+    });
   if (!lesson) return undefined;
 
   const { data: content } = await fetchLesson(lesson.index);
@@ -202,16 +204,16 @@ async function findLesson(lang: string, date: string): Promise<PlanParts["lesson
  * partiel accompagné d'une explication, pas une erreur et rien.
  */
 export async function buildSabbathPlan(
-  options: { lang: string; from?: Date } = { lang: "mg" }
+  options: { lang: string; from?: Date; group?: string; templateId?: string; meditation?: boolean } = { lang: "mg" }
 ): Promise<SabbathPlan> {
   const target = localIso(nextSabbath(options.from));
 
   const [meditation, lesson] = await Promise.all([
-    findMeditation(target).catch(() => undefined),
-    findLesson(options.lang, target).catch(() => undefined),
+    options.meditation === false ? undefined : findMeditation(target).catch(() => undefined),
+    findLesson(options.lang, target, options.group).catch(() => undefined),
   ]);
 
-  return assembleSabbathPlan(target, { meditation, lesson });
+  return assembleSabbathPlan(target, { meditation, lesson }, options.templateId, options.meditation);
 }
 
 /** Libellé du sabbat visé, pour l'annoncer à l'opérateur. */
