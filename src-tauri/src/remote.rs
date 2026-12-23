@@ -41,6 +41,7 @@ fn devices() -> &'static Mutex<BTreeMap<String, String>> {
     DEVICES.get_or_init(Default::default)
 }
 pub fn clear() {
+    super::desk::clear();
     if let Ok(mut d) = devices().lock() {
         d.clear();
     }
@@ -81,6 +82,9 @@ pub fn remote_role(id: String, role: String) -> Result<(), String> {
         .iter_mut()
         .find(|(k, _)| k[..8] == id)
         .ok_or("Appareil absent")?;
+    if *value != role {
+        super::desk::forget(&id);
+    }
     *value = role;
     Ok(())
 }

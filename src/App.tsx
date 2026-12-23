@@ -1,3 +1,4 @@
+import {restoredPlaylist,inboxFrom,submission,type Submission} from "./lib/desk";
 import {trackForSong} from "./lib/audioTrack";
 import { conferenceNotes } from "./lib/events";
 import { onlineBackup } from "./lib/onlineVideo";
@@ -58,16 +59,7 @@ const categoryOf = (item: any): string => (isBibleChapter(item) ? 'bible' : 'hym
  */
 function readSavedPlaylist(): PlaylistItem[] {
   try {
-    const saved = localStorage.getItem('currentPlaylist');
-    if (!saved) return [];
-    const parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed)) return [];
-    // On ne garde que ce qui a de quoi être projeté : un élément sans
-    // identifiant casserait les clés React, un élément sans `lyrics` donnerait
-    // une diapo vide sans qu'on sache pourquoi.
-    return parsed.filter(
-      (i) => i && (typeof i.id === 'string' || typeof i.id === 'number') && typeof i.lyrics === 'string'
-    ) as PlaylistItem[];
+    return restoredPlaylist(localStorage.getItem("currentPlaylist"),localStorage.getItem("rescuePlaylist"));
   } catch (e) {
     console.warn("Agenda précédent illisible, on repart à vide", e);
     return [];
@@ -91,7 +83,14 @@ function Controller() {
   const [playlist, commit] = useState<PlaylistItem[]>(() => readSavedPlaylist());
   const [locked,lock]=useState(false);
   const [rehearsal,rehearse]=useState(false);
-  const [inbox,receive]=useState<string[]>([]);
+  const [inbox,receive]=useState<Submission[]>(()=>inboxFrom(localStorage.getItem("desk.inbox")));
+  const [selected,choose]=useState(0);
+  const entry=inbox[selected] || inbox[0];
+  function dismissEntry(){receive(old=>old.filter(row=>row!==entry));choose(0);}
+  useEffect(()=>{
+    try {localStorage.setItem("desk.inbox",JSON.stringify(inbox));}
+    catch {setSaveError("Réception disponible uniquement jusqu’à la fermeture. Enregistrez l’agenda.");}
+  },[inbox]);
   const past=useRef<PlaylistItem[][]>([]),future=useRef<PlaylistItem[][]>([]);
   const currentList=useRef(playlist);
   const setPlaylist:React.Dispatch<React.SetStateAction<PlaylistItem[]>> = action=>{
@@ -124,7 +123,10 @@ function Controller() {
     setActiveSong(null);
   }
   useEffect(()=>{
-    const listener=import("@tauri-apps/api/event").then(m=>m.listen<string>("phone_message",e=>receive(prev=>[...prev.slice(-9),e.payload])));
+    const listener=import("@tauri-apps/api/event").then(m=>m.listen<unknown>("phone_message",e=>{
+      const item=submission(e.payload);
+      if(item) receive(prev=>prev.some(row=>row.text===item.text && row.sender===item.sender) ? prev : [...prev.slice(-19),item]);
+    }));
     return ()=>{listener.then(off=>off())}
   },[]);
   const [activeSong, setActiveSong] = useState<any>(null);
@@ -263,7 +265,17 @@ function Controller() {
     const previous = localStorage.getItem('currentPlaylist');
     if (previous === data) return;
     try {
-      localStorage.setItem('currentPlaylist', data);
+      try {
+        localStorage.setItem('currentPlaylist', data);
+      } catch {
+        localStorage.removeItem('rescuePlaylist');
+        localStorage.setItem('currentPlaylist', data);
+      }
+      try {
+        if(data==='[]') localStorage.removeItem('rescuePlaylist');
+        else if(previous && previous.length<900000 && previous!=='[]' && previous.startsWith('['))
+          localStorage.setItem('rescuePlaylist',previous);
+      } catch { /* La sauvegarde principale est prioritaire. */ }
       setSaveError('');
     } catch { setSaveError('Sauvegarde locale impossible. Enregistrez le culte dans un fichier.'); }
     if (previous && previous !== '[]') {
@@ -1347,9 +1359,16 @@ function Controller() {
       <UpdateBanner />
       {missingDrive&&<p role="alert" className="bg-amber-950 px-4 py-2 text-amber-100">Support externe absent · bibliothèque du PC active. Reconnectez le support et redémarrez ou ouvrez Agenda → Profils.</p>}
       {(locked||rehearsal)&&<p className="text-center text-xs bg-indigo-950">{locked?"Agenda verrouillé · ":""}{rehearsal?"Répétition sans vidéoprojecteur":""} · Agenda → Régie</p>}
-      {inbox.length>0&&<div className="bg-indigo-950 px-4 py-2 text-sm flex items-center gap-3"><span className="max-h-24 overflow-auto flex-1 whitespace-pre-wrap break-all">Programme reçu · {inbox[0]}</span>
-        <button className="rounded bg-indigo-600 px-3 py-2 text-white disabled:opacity-50" disabled={locked} onClick={()=>{setPlaylist(old=>[...old,...conferenceNotes(inbox[0])]);receive(old=>old.slice(1))}}>Ajouter à l’agenda</button>
-        <button onClick={()=>receive(old=>old.slice(1))}>Ignorer</button></div>}
+      {entry && <div className="bg-indigo-950 px-4 py-2 text-sm flex items-center gap-3">
+        <label className="text-xs text-indigo-200">Réception · {inbox.length}/20
+          <select className="block rounded bg-slate-900 p-2 max-w-52" aria-label="Programmes reçus" value={inbox.indexOf(entry)} onChange={e=>choose(Number(e.target.value))}>
+            {inbox.map((row,i)=><option key={i} value={i}>{new Date(row.received).toLocaleTimeString()} · {row.sender} · {row.text.split("\n")[0].slice(0,40)}</option>)}
+          </select>
+        </label>
+        <span className="max-h-24 overflow-auto flex-1 whitespace-pre-wrap break-all">{entry.text}</span>
+        <button className="rounded bg-indigo-600 px-3 py-2 text-white disabled:opacity-50" disabled={locked}
+          onClick={()=>{setPlaylist(old=>[...old,...conferenceNotes(entry.text)]);dismissEntry()}}>Ajouter à l’agenda</button>
+        <button onClick={dismissEntry}>Ignorer</button></div>}
       {saveError && <p role="alert" className="bg-amber-950 px-4 py-2 text-amber-100">{saveError}</p>}
 
       {/* Reprise après incident. Discrète et refermable : si l'application

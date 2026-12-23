@@ -1,3 +1,5 @@
+import { Delivery } from "./Delivery";
+import { isTunnel } from "../../lib/desk";
 import { useCallback, useEffect, useState } from "react";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { QRCodeSVG } from "qrcode.react";
@@ -54,6 +56,7 @@ interface Hotspot {
   password: string;
 }
 interface RemoteStatus {
+  vpn: boolean;
   enabled: boolean;
   code: string;
   port: number;
@@ -74,6 +77,7 @@ export function RemoteSection() {
   const [wifiError, setWifiError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const supported = /Linux|Win/i.test(navigator.platform);
+  const [vpn, allowVpn] = useState(false);
   const [mobile, setMobile] = useState(true);
   const [copied, setCopied] = useState<string | null>(null);
 
@@ -114,7 +118,7 @@ export function RemoteSection() {
       setNetwork(next);
       if (next && !status?.enabled) {
         setStatus(
-          await invoke<RemoteStatus>("set_remote_enabled", { enabled: true }),
+          await invoke<RemoteStatus>("set_remote_enabled", { enabled: true, vpn }),
         );
       } else await load();
     } catch (e) {
@@ -130,7 +134,7 @@ export function RemoteSection() {
     try {
       setStatus(
         await invoke<RemoteStatus>("set_remote_enabled", {
-          enabled: !status.enabled,
+          enabled: !status.enabled, vpn,
         }),
       );
     } catch (e: any) {
@@ -259,6 +263,12 @@ export function RemoteSection() {
           : "HTTP sans chiffrement. Utilisez uniquement un réseau privé de confiance."}
       </p>
       {network && hotspotPanel}
+      <div className="rounded-xl bg-slate-900 p-3 text-xs">
+        <label className="flex gap-2 items-center font-bold"><input type="checkbox" checked={status.enabled ? status.vpn : vpn} disabled={status.enabled || busy}
+          onChange={e=>allowVpn(e.target.checked)}/>Autoriser aussi le réseau privé Tailscale</label>
+        <p className="text-gray-400 mt-1">Avant l’activation, connectez les deux appareils au même réseau Tailscale. À distance, utilisez le QR marqué VPN dans Adventools. Aucun port à ouvrir sur le routeur.</p>
+        {status.enabled && status.vpn && !status.urls.some(isTunnel) && <p className="text-amber-200">Adresse VPN absente. Vérifiez Tailscale puis actualisez les adresses.</p>}
+      </div>
       {status.enabled ? (
         <>
           <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
@@ -279,7 +289,7 @@ export function RemoteSection() {
                     className={`rounded px-3 py-1.5 text-xs ${mobile === (i === 0) ? "bg-indigo-600 text-white" : "bg-white/10 text-gray-300"}`}>{name}</button>)}
               </div>
               <p className="mb-2 text-xs text-gray-300">{mobile
-                ? "Scannez avec l’appareil photo ou entrez cette adresse dans Adventools → Outils → MyProjector → Télécommande."
+                ? "Scannez avec l’appareil photo ou entrez cette adresse dans Adventools → Outils → MyProjector → Projection."
                 : "Scannez pour ouvrir la télécommande dans le navigateur du téléphone."}</p>
               {status.urls.length === 0 ? (
                 <p className="flex items-center gap-2 rounded border border-amber-500/25 bg-amber-500/[0.07] p-3 text-[11px] text-amber-300">
@@ -296,7 +306,7 @@ export function RemoteSection() {
                     </details>
                   )}
                   {status.urls.map((u) => (
-                    <div key={u}><div className="flex flex-wrap items-center gap-3">
+                    <div key={u}><p className="text-teal-200 text-xs font-bold">{isTunnel(u) ? "VPN · Tailscale" : "Réseau local"}</p><div className="flex flex-wrap items-center gap-3">
                       <QRCodeSVG
                         value={mobile ? `adventools://utiles/projector?pc=${encodeURIComponent(u)}` : u}
                         size={116}
@@ -319,7 +329,7 @@ export function RemoteSection() {
                         </span>
                       )}
                     </div>
-                    {/Linux/i.test(navigator.platform) && <PhoneAccess url={u}/>}
+                    {!isTunnel(u) && /Linux/i.test(navigator.platform) && <PhoneAccess url={u}/>}
                     </div>
                   ))}
                 </div>
@@ -350,8 +360,7 @@ export function RemoteSection() {
               <p className="text-indigo-200">En attente d’une demande…</p>
             )}
             {Object.entries(status.devices).map(([id, role]) => (
-              <label
-                key={id}
+              <div key={id}><label
                 className="flex items-center justify-between gap-2"
               >
                 <code>{id}</code>
@@ -376,6 +385,7 @@ export function RemoteSection() {
                   <option value="blocked">Bloquer</option>
                 </select>
               </label>
+              {(role==="speaker"||role==="operator") && <Delivery id={id}/>}</div>
             ))}
           </div>
         </>

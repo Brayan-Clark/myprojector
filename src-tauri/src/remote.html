@@ -320,6 +320,7 @@
     <main hidden id="connected">
       <section id="frame">
         <div id="status"></div>
+        <p id="cue" role="status" style="color:#99f6e4"></p>
         <h1 id="title"></h1>
         <div id="current"></div>
         <div id="next"></div>
@@ -439,6 +440,7 @@
         el("live").textContent = state.live
           ? "Couper la projection"
           : "Lancer la projection";
+        el("cue").textContent = state.cue || "";
         el("title").textContent = state.title || "Aucun contenu";
         for (const id of ["current", "next"]) {
           el(id).hidden = !state[id];

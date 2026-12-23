@@ -1,3 +1,4 @@
+import {MachineLoad} from "./MachineLoad";
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { AlertTriangle, Check, Copy, RefreshCw, XCircle } from "lucide-react";
@@ -99,6 +100,7 @@ export function DiagnosticSection() {
 
       {/* Placé avant la liste : c'est le réglage qui décide de la fluidité de
           la projection, et donc le premier à vérifier sur un poste neuf. */}
+      <MachineLoad />
       <RenderModeCard />
 
       <div className="space-y-2">

@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use warp::http;
 use warp::Filter;
 
+mod desk;
 mod media_worker;
 mod voice;
 mod events;
@@ -1823,7 +1824,7 @@ fn local_addresses() -> Vec<String> {
     let mut addresses = Vec::new();
     for interface in if_addrs::get_if_addrs().unwrap_or_default() {
         if let std::net::IpAddr::V4(ip) = interface.ip() {
-            if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() {
+            if ip.is_private() || (desk::VPN.load(std::sync::atomic::Ordering::Acquire) && desk::vpn_ip(ip) && desk::vpn_interface(&interface.name)) {
                 addresses.push(ip);
             }
         }
@@ -1877,6 +1878,7 @@ struct RemoteStatus {
     code: String,
     port: u16,
     urls: Vec<String>,
+    vpn: bool,
     devices: std::collections::BTreeMap<String,String>,
 }
 
@@ -1884,6 +1886,7 @@ fn current_remote_status(enabled: bool) -> RemoteStatus {
     let scheme = if std::env::var_os("MYPROJECTOR_TLS_CERT").is_some() { "https" } else { "http" };
     RemoteStatus {
         enabled,
+        vpn: desk::VPN.load(std::sync::atomic::Ordering::Acquire),
         devices: remote::list(),
         code: remote_code_slot().lock().map(|c| c.clone()).unwrap_or_default(),
         port: REMOTE_PORT,
@@ -1898,7 +1901,7 @@ fn remote_status() -> Result<RemoteStatus, String> {
 }
 
 #[tauri::command]
-fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<RemoteStatus, String> {
+fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool, vpn: Option<bool>) -> Result<RemoteStatus, String> {
     // Arrêt : on consomme le signal d'extinction.
     if !enabled {
         if let Ok(mut slot) = remote_shutdown_slot().lock() {
@@ -1923,6 +1926,8 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
     let tls = remote::tls()?;
     remote::clear();
     let code = hotspot::pairing_code()?;
+    let vpn=vpn.unwrap_or(false);
+    desk::VPN.store(vpn,std::sync::atomic::Ordering::Release);
     if let Ok(mut c) = remote_code_slot().lock() {
         *c = code.clone();
     }
@@ -1948,25 +1953,30 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
             let auth = warp::header::optional::<String>("x-projector-code")
                 .and(warp::header::optional::<String>("x-projector-device"))
                 .map(move |given: Option<String>, device:Option<String>| {
-                    let Some(given) = given else { return String::new(); };
+                    let Some(given) = given else { return (String::new(),String::new()); };
                     if remote_code_slot().lock().is_ok_and(|current| *current == code)
                         && attempts.lock().is_ok_and(|mut a| a.check(&given, &code)) {
-                        return remote::role(&device.unwrap_or_default());
+                        let token=device.unwrap_or_default();
+                        let role=remote::role(&token);
+                        return (role,token.chars().take(8).collect::<String>());
                     }
-                    String::new()
+                    (String::new(),String::new())
                 });
             let inbox = handle.clone();
             let message = warp::path!("message").and(warp::post()).and(auth.clone())
                 .and(warp::body::content_length_limit(32768)).and(warp::body::json::<String>())
-                .map(move |role: String, text: String| {
+                .map(move |(role,id): (String,String), text: String| {
                     if !matches!(role.as_str(),"speaker"|"operator") || text.trim().is_empty() {
                         return warp::reply::with_status("refusé".to_owned(),warp::http::StatusCode::FORBIDDEN);
                     }
-                    let _ = inbox.emit_to("main","phone_message",text);
+                    if !desk::admit(&id) {
+                        return warp::reply::with_status("patientez".to_owned(),warp::http::StatusCode::TOO_MANY_REQUESTS);
+                    }
+                    let _ = inbox.emit_to("main","phone_message",serde_json::json!({"text":text,"sender":id}));
                     warp::reply::with_status("ok".to_owned(),warp::http::StatusCode::OK)
                 });
             let cmd = warp::path!("cmd" / String).and(warp::post()).and(auth.clone())
-                .map(move |action: String, role: String| {
+                .map(move |action: String, (role,_): (String,String)| {
                     if !remote::allowed(&role,&action) {
                         return warp::reply::with_status("commande refusée".to_owned(), warp::http::StatusCode::FORBIDDEN);
                     }
@@ -1976,7 +1986,13 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
 
             // État courant : lu par la page du téléphone toutes les 2 s.
             // Protégé par le même code que les commandes.
-            let state = warp::path!("state").and(warp::get()).and(auth).map(move |role: String| {
+            let sync = warp::path!("sync").and(warp::get()).and(auth.clone()).map(|(role,id):(String,String)|{
+                if matches!(role.as_str(),"operator"|"speaker") {
+                    if let Some(data)=desk::program(&id){return warp::reply::with_status(data,warp::http::StatusCode::OK);}
+                }
+                warp::reply::with_status(String::new(),warp::http::StatusCode::FORBIDDEN)
+            });
+            let state = warp::path!("state").and(warp::get()).and(auth).map(move |(role,id): (String,String)| {
                 if role == "pending" {
                     return warp::reply::with_status(String::from("{}"),warp::http::StatusCode::ACCEPTED);
                 }
@@ -1988,45 +2004,44 @@ fn set_remote_enabled(app_handle: tauri::AppHandle, enabled: bool) -> Result<Rem
                 let body = remote_state_slot().lock().map(|s| s.clone()).unwrap_or_else(|_| "{}".into());
                 let mut data = serde_json::from_str::<serde_json::Value>(&body).unwrap_or_else(|_|serde_json::json!({}));
                 if !data.is_object() {data=serde_json::json!({});}
+                if role!="reader" {desk::enrich(&id,&mut data);}
                 data["role"]=role.into();
                 warp::reply::with_status(data.to_string(), warp::http::StatusCode::OK)
             });
 
-            let routes = page.or(cmd).or(message).or(state)
+            let routes = page.or(cmd).or(message).or(state).or(sync)
                 .with(warp::reply::with::header("cache-control", "no-store"))
                 .with(warp::reply::with::header("x-frame-options", "DENY"));
             let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return; };
-            if let Some(tls) = tls {
-                let mut rx = rx;
-                let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
-                loop {
-                    tokio::select! {
-                        _ = &mut rx => break,
-                        conn = listener.accept() => {
-                            let Ok((stream,_)) = conn else {break};
-                            let Ok(permit) = permits.clone().try_acquire_owned() else {continue};
-                            let acceptor = tls.clone();
-                            let service = hyper_util::service::TowerToHyperService::new(warp::service(routes.clone()));
-                            tokio::spawn(async move {
-                                let _permit = permit;
-                                let _ = tokio::time::timeout(std::time::Duration::from_secs(15), async move {
-                                    if let Ok(stream) = acceptor.accept(stream).await {
-                                        let _ = hyper::server::conn::http1::Builder::new()
-                                            .serve_connection(hyper_util::rt::TokioIo::new(stream),service).await;
+            let mut rx = rx;
+            let permits = std::sync::Arc::new(tokio::sync::Semaphore::new(32));
+            loop {
+                tokio::select! {
+                    _ = &mut rx => break,
+                    conn = listener.accept() => {
+                        let Ok((stream,std::net::SocketAddr::V4(peer))) = conn else {break};
+                        let Ok(std::net::SocketAddr::V4(local))=stream.local_addr() else { continue };
+                        if !desk::allowed(*peer.ip(),*local.ip(),vpn){continue;}
+                        if desk::vpn_ip(*local.ip()) && !local_addresses().contains(&local.ip().to_string()){continue;}
+                        let Ok(permit) = permits.clone().try_acquire_owned() else {continue};
+                        let acceptor = tls.clone();
+                        let service = hyper_util::service::TowerToHyperService::new(warp::service(routes.clone()));
+                        tokio::spawn(async move {
+                            let _permit = permit;
+                            let _ = tokio::time::timeout(std::time::Duration::from_secs(30), async move {
+                                let builder = hyper::server::conn::http1::Builder::new();
+                                if let Some(tls)=acceptor {
+                                    if let Ok(stream) = tls.accept(stream).await {
+                                        let _ = builder.serve_connection(hyper_util::rt::TokioIo::new(stream),service).await;
                                     }
-                                }).await;
-                            });
-                        }
+                                } else {
+                                    let _ = builder.serve_connection(hyper_util::rt::TokioIo::new(stream),service).await;
+                                }
+                            }).await;
+                        });
                     }
                 }
-                return;
             }
-            // `graceful` reçoit le signal d'extinction envoyé par set_remote_enabled(false).
-            warp::serve(routes)
-                .incoming(listener)
-                .graceful(async { let _ = rx.await; })
-                .run()
-                .await;
             println!("Télécommande arrêtée");
         });
     });
@@ -3740,6 +3755,8 @@ pub fn run() {
             remote_status,
             set_remote_enabled,
             set_remote_state,
+            desk::deliver,
+            desk::machine_load,
             remote::remote_role,
             phone_access::phone_firewall,
             clear_audio_cache,

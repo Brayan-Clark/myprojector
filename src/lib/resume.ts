@@ -70,7 +70,9 @@ export function readResumePoint(knownIds: Iterable<string>): ResumePoint | null 
     if (
       !point ||
       typeof point.itemId !== "string" ||
-      typeof point.slideIndex !== "number" ||
+      typeof point.title !== "string" ||
+      !Number.isSafeInteger(point.slideIndex) || point.slideIndex < 0 ||
+      !Number.isSafeInteger(point.pdfPage) || point.pdfPage < 0 ||
       !point.savedAt
     ) {
       return null;

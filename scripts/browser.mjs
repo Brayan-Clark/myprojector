@@ -309,8 +309,13 @@ try {
   await page.getByText(program.title, {exact:true}).last().click();
   await page.getByRole("button", { name: "02 " + program.lyrics.split("\n")[1] }).click();
   await page.waitForFunction(title => window.remoteState?.current === title,program.lyrics.split("\n")[1]);
+  await page.evaluate(() => window.receiveProgram({sender:"ab12cd34",text:"Annonce à relire"}));
   await page.evaluate(() => window.receiveProgram("Sermon · Finoana\nHebreo 11:1\n\nMatoky\n\nAntso"));
+  const inbox = page.getByLabel("Programmes reçus");
+  await inbox.selectOption("1");
   await button("Ajouter à l’agenda");
+  await page.getByText("Annonce à relire",{exact:true}).waitFor();
+  await button("Ignorer");
   await page.getByText("Sermon · Finoana", {exact:true}).last().click();
   const slides = page.getByRole("region",{name:"Navigation du texte"});
   await button("Projeter", slides);

@@ -47,12 +47,16 @@ Dans **Hors ligne**, analysez l’agenda, cochez les téléchargements souhaité
 
 Sur le PC, activez **Bibliothèque → Télécommande**. Si vous créez un point d’accès, cliquez sur **Afficher** pour voir le mot de passe et le QR de connexion au Wi-Fi. Gardez le QR privé. Sur le téléphone, acceptez de rester sur ce réseau même sans accès Internet.
 
-Dans **Adventools → Outils → MyProjector → Télécommande**, saisissez l’adresse du PC et son code de session, par exemple `ruth-eden-007`. Le mot de passe Wi-Fi est distinct. Demandez l’accès puis comparez les huit caractères sur les deux écrans. Sur le PC, choisissez **Lecture seule**, **Prédicateur** pour avancer et reculer, ou **Opérateur** pour piloter aussi le direct et l’agenda. Le PC doit rester accessible sur le port TCP 11224. Utilisez seulement un réseau privé de confiance avec HTTP. Une adresse HTTPS exige un certificat valide sur le téléphone.
+Dans **Adventools → Outils → MyProjector → Projection**, saisissez l’adresse du PC et son code de session, par exemple `ruth-eden-007`. Le mot de passe Wi-Fi est distinct. Demandez l’accès puis comparez les huit caractères sur les deux écrans. Sur le PC, choisissez **Lecture seule**, **Prédicateur** pour avancer et reculer, ou **Opérateur** pour piloter aussi le direct et l’agenda. Le PC doit rester accessible sur le port TCP 11224. Utilisez seulement un réseau privé de confiance avec HTTP. Une adresse HTTPS exige un certificat valide sur le téléphone.
 
-Pour préparer le contenu, ouvrez **Outils → MyProjector → Programme**. Le bouton **+ MyProjector** dans la fiche d’un chant et dans les actions d’un verset ajoute le contenu au programme local. Réorganisez les interventions et ajoutez vos annonces.
+Pour préparer le contenu, ouvrez **Outils → MyProjector → Programme**. Le bouton **+ MyProjector** dans la fiche d’un chant et dans les actions d’un verset ajoute le contenu au programme local. Touchez une ligne pour la déplacer, la retirer ou envoyer cet élément seul. Utilisez **+ Annonce** pour ajouter un texte.
 
-- **Ouvrir la télécommande Wi-Fi** préremplit un brouillon de texte dans le navigateur du téléphone. Indiquez l’adresse IPv4 privée visible sur le PC, par exemple `192.168.1.20:11224`. Vérifiez le poste, entrez le code et attendez l’autorisation du PC. Relisez le brouillon puis envoyez-le. Le texte passe par le fragment d’adresse du navigateur, retiré au chargement de la télécommande. Évitez d’y mettre des textes confidentiels. La limite est de 7 500 caractères.
-- **Partager l’agenda JSON** conserve les références de playback et l’ordre des éléments, y compris pour les programmes longs. Transférez le fichier au PC, puis choisissez **Ouvrir un culte enregistré**. Les pistes audio restent à télécharger sur le PC. L’ouverture du JSON remplace l’agenda après confirmation.
+- **Ouvrir mes notes** donne accès aux sermons. Dans une note, touchez **⋯ → MyProjector → Ajouter au programme**, puis **Envoyer ce sermon seul** ou **Transférer au PC** pour le programme entier. Confirmez l’envoi et acceptez-le à la régie.
+- **Projection** reprend la séance en revenant depuis les notes. Adventools suspend les requêtes hors de cet écran et revérifie le rôle au retour. Le menu **⋯** en haut à droite permet de confirmer la déconnexion. Une nouvelle autorisation est nécessaire si Android ferme complètement l’application ou si le PC renouvelle le code.
+- **Fichier et navigateur** regroupe les deux autres modes de transfert.
+
+- **Ouvrir dans le navigateur** préremplit un brouillon de texte dans le navigateur du téléphone. Indiquez l’adresse IPv4 privée visible sur le PC, par exemple `192.168.1.20:11224`. Vérifiez le poste, entrez le code et attendez l’autorisation du PC. Relisez le brouillon puis envoyez-le. Le texte passe par le fragment d’adresse du navigateur, retiré au chargement de la télécommande. Évitez d’y mettre des textes confidentiels. La limite est de 7 500 caractères.
+- **Partager l’agenda JSON** conserve les références de playback et l’ordre des éléments, y compris pour les programmes longs. Transférez le fichier au PC, puis choisissez **Ouvrir un culte enregistré**. Les pistes audio restent à télécharger sur le PC. Un sermon Adventools partagé seul peut être ajouté à la suite du programme. Un agenda complet remplace le précédent après confirmation.
 
 ## Stockage externe
 
@@ -63,3 +67,13 @@ Gardez le support connecté pendant la séance. S’il est absent au démarrage,
 ## Sauvegardes
 
 Les profils mémorisent les réglages locaux. Pour transférer une séance prête à projeter, préférez le [format portable](PREPARATION.md). **Profils → Exporter une archive ZIP** permet de sauvegarder les dossiers de données, médias et fonds et un fichier de profil sur un autre disque. Choisissez un nouveau fichier et évitez de modifier les contenus pendant la copie. Le ZIP est une sauvegarde non chiffrée à extraire manuellement. Il ne déplace ni ne supprime les originaux. Le profil JSON peut ensuite être importé depuis la bibliothèque. Les chemins absolus peuvent nécessiter une adaptation sur un autre poste.
+
+## Faire intervenir un prédicateur à distance
+
+1. [Installez Tailscale](https://tailscale.com/kb/1017/install) sur le PC et le téléphone et rejoignez le même réseau privé. Limitez les accès aux participants concernés. Ne redirigez aucun port du routeur vers la régie.
+2. Avant d’activer **Télécommande**, cochez **Autoriser aussi le réseau privé Tailscale**. Les connexions locales restent possibles. En cas de blocage, vérifiez les droits du réseau privé et le pare-feu du PC pour le port TCP 11224.
+3. Sur Adventools 1.3.17, scannez le QR marqué VPN ou saisissez l’adresse VPN affichée. Communiquez le code de séance en privé et comparez les identifiants avant d’attribuer le rôle minimal nécessaire. Le mode privé utilise les [adresses IPv4 de Tailscale](https://tailscale.com/docs/concepts/tailscale-ip-addresses).
+4. Ouvrez le volet sous l’identifiant d’un prédicateur ou opérateur pour lui adresser une consigne de 90 secondes ou partager les textes de l’agenda pendant dix minutes. **Recevoir le programme du PC** ajoute les textes après confirmation dans Adventools. La copie est indépendante des modifications ultérieures. Retirer le partage ne supprime pas les copies déjà acceptées.
+5. Sur le téléphone, **Projection → Mode prédicateur** permet de choisir parmi les 300 dernières notes texte déverrouillées. Une ligne privée commençant par `//` dans le même paragraphe que la diapositive peut servir de rappel. La minuterie se réinitialise en quittant ce mode ou en passant en arrière-plan.
+
+Dans l’autre sens, la régie conserve sur le PC les 20 derniers envois en attente jusqu’à leur ajout ou leur suppression. Dans **Programme**, transférez les petites photos JPEG par fichier JSON. Pour le partage en direct, envoyez les textes seuls.

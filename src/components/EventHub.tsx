@@ -552,6 +552,7 @@ export default function EventHub(p: Props) {
                   }}
                 />
               </label>
+              <button disabled={p.locked} onClick={()=>add({type:"text",id:newItemId(),title:"Pause",lyrics:"Pause",minutes:10})}>+ Pause de 10 min</button>
               <button onClick={() => window.print()}>Imprimer / PDF</button>
             </div>
             <Clock

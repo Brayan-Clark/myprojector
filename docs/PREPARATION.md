@@ -65,7 +65,7 @@ Activer la télécommande depuis la bibliothèque. Scanner le QR de l’adresse 
 ### Connecter plusieurs téléphones
 
 1. Connectez le PC et les téléphones au même Wi-Fi privé. Inutile de créer un point d’accès si les appareils communiquent déjà. Évitez les réseaux invités qui isolent les appareils.
-2. Dans **Bibliothèque → Télécommande**, choisissez **Adventools** pour préremplir l’adresse du PC ou **Navigateur** pour ouvrir les commandes sans installer l’application. Si le téléphone ne reconnaît pas le QR, recopiez l’adresse dans **Adventools → Outils → MyProjector → Télécommande**.
+2. Dans **Bibliothèque → Télécommande**, choisissez **Adventools** pour préremplir l’adresse du PC ou **Navigateur** pour ouvrir les commandes sans installer l’application. Si le téléphone ne reconnaît pas le QR, recopiez l’adresse dans **Adventools → Outils → MyProjector → Projection**.
 3. Chaque personne utilise le même code de session. Comparez chaque identifiant séparément avant d’autoriser son rôle.
 4. Pour transférer une préparation, choisissez **Prédicateur** ou **Opérateur**. Dans Adventools, touchez **Envoyer mon programme** et confirmez. Sur le PC, revenez à la régie puis cliquez sur **Ajouter à l’agenda**.
 

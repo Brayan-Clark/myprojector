@@ -149,3 +149,7 @@ mod tests {
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 }
+
+pub fn running() -> bool {
+    ACTIVE.lock().is_ok_and(|active| active.is_some())
+}

@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 0.6.5 — Préparation en équipe et régie à distance
+
+- Avec Adventools 1.3.17, sélectionnez l’envoi à relire avant son ajout à l’agenda. La régie conserve les 20 derniers envois en attente sur le PC.
+- Dans **Bibliothèque → Télécommande**, adressez une consigne à un prédicateur ou à un opérateur et proposez-lui une copie des textes de l’agenda sans les fichiers ni les notes de régie.
+- Activez au besoin le mode Tailscale avant la séance, sur un réseau privé déjà configuré. Le code et l’autorisation individuelle restent nécessaires. Consultez le [guide de connexion](https://github.com/Brayan-Clark/myprojector/blob/v0.6.5/docs/EVENEMENTS.md).
+- Ajoutez une pause de dix minutes au programme de conférence. Dans **Diagnostic**, surveillez la charge du PC, les conversions FFmpeg et les vidéos les plus lourdes.
+- La reprise vérifie les indices de page et de diapositive. Si l’agenda enregistré est illisible, MyProjector essaie de récupérer la copie précédente sans lancer la projection.
+
 ## 0.6.4 — Charge CPU et présentation des sermons
 
 - MyProjector traite les médias importés un par un et arrête sa conversion FFmpeg à la fermeture. Sous Linux, la conversion s’arrête également si MyProjector quitte brutalement.
