@@ -58,6 +58,14 @@ Pour préparer le contenu, ouvrez **Outils → MyProjector → Programme**. Le b
 - **Ouvrir dans le navigateur** préremplit un brouillon de texte dans le navigateur du téléphone. Indiquez l’adresse IPv4 privée visible sur le PC, par exemple `192.168.1.20:11224`. Vérifiez le poste, entrez le code et attendez l’autorisation du PC. Relisez le brouillon puis envoyez-le. Le texte passe par le fragment d’adresse du navigateur, retiré au chargement de la télécommande. Évitez d’y mettre des textes confidentiels. La limite est de 7 500 caractères.
 - **Partager l’agenda JSON** conserve les références de playback et l’ordre des éléments, y compris pour les programmes longs. Transférez le fichier au PC, puis choisissez **Ouvrir un culte enregistré**. Les pistes audio restent à télécharger sur le PC. Un sermon Adventools partagé seul peut être ajouté à la suite du programme. Un agenda complet remplace le précédent après confirmation.
 
+## Créer un Wi-Fi local sous Linux
+
+1. Dans **Bibliothèque → Télécommande → Pas de réseau Wi-Fi disponible ?**, choisissez **Créer le Wi-Fi et activer la télécommande**. Avec une seule carte Wi-Fi, le PC peut perdre Internet le temps du partage. Le réseau temporaire utilise WPA2 avec chiffrement AES pour la compatibilité Android.
+2. Touchez **Afficher**, rejoignez le réseau MyProjector avec le premier QR et choisissez de rester connecté si Android indique « Sans Internet ».
+3. Ouvrez **Adventools → Outils → MyProjector → Projection**. Utilisez l’adresse **Wi-Fi MyProjector** et le code de session du PC, puis **Demander l’accès**. Comparez les huit caractères avant de choisir un rôle.
+4. Si le téléphone a une adresse sur le réseau du partage et que la demande n’arrive pas, vérifiez le pare-feu. Pour UFW, **Autoriser le partage dans UFW** ouvre uniquement le port TCP 11224 de l’adresse du partage sur la carte concernée aux appareils du sous-réseau affiché. L’adresse du téléphone peut changer à chaque connexion. L’autorisation individuelle reste disponible sous le QR.
+5. La règle UFW reste enregistrée pour les prochaines séances, y compris si la même interface retrouve les mêmes adresses. Pour la supprimer, choisissez **Retirer la règle du partage** pendant que ce partage est actif. En fin de séance, arrêtez le Wi-Fi temporaire et désactivez la télécommande.
+
 ## Stockage externe
 
 Dans **Agenda → Profils**, choisissez **Copier vers un autre disque** et sélectionnez un dossier sur un support de confiance. Arrêtez les téléchargements avant la copie et redémarrez l’application dès qu’elle est terminée. Vos médias, données et fonds sont copiés dans un nouveau dossier. Les outils, les voix et le profil restent sur l’ordinateur. Aucun original n’est supprimé, la copie seule ne libère donc pas d’espace sur le disque interne.

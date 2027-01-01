@@ -6,6 +6,7 @@ use std::sync::Mutex;
 pub struct Info {
     ssid: String,
     password: String,
+    gateway: Option<std::net::Ipv4Addr>,
 }
 
 struct Session {
@@ -41,6 +42,7 @@ fn credentials() -> Result<Info, String> {
         .map(|i| WORDS[((n >> (6 * i)) & 63) as usize])
         .collect();
     Ok(Info {
+        gateway: None,
         ssid: format!(
             "MyProjector-{:04X}",
             getrandom::u64().map_err(|e| e.to_string())? & 65535
@@ -60,9 +62,27 @@ fn update(enabled: Option<bool>) -> Result<Option<Info>, String> {
     if enabled == Some(true) && slot.is_none() {
         let info = credentials()?;
         let network = platform::start(&info)?;
+        #[cfg(target_os = "linux")]
+        let info = Info {
+            gateway: network.gateway(),
+            ..info
+        };
         *slot = Some(Session { info, network });
     }
     Ok(slot.as_ref().map(|s| s.info.clone()))
+}
+
+#[cfg(target_os = "linux")]
+pub fn shared_interface(pc: std::net::Ipv4Addr) -> Option<String> {
+    let slot = ACTIVE.lock().ok()?;
+    let session = slot.as_ref()?;
+    if session.info.gateway != Some(pc)
+        || !session.network.running().ok()?
+        || session.network.gateway() != Some(pc)
+    {
+        return None;
+    }
+    Some(session.network.device.clone())
 }
 
 pub fn cleanup() {
@@ -84,7 +104,7 @@ mod platform {
 
     pub struct Network {
         profile: String,
-        device: String,
+        pub(super) device: String,
         previous: String,
     }
 
@@ -180,6 +200,14 @@ mod platform {
                 "wpa-psk",
                 "wifi-sec.proto",
                 "rsn",
+                // En mode AP, NetworkManager annonce aussi SAE par défaut.
+                // WPA2-Personal / AES seul évite les échecs d’association Android.
+                "wifi-sec.pmf",
+                "1",
+                "wifi-sec.pairwise",
+                "ccmp",
+                "wifi-sec.group",
+                "ccmp",
                 "wifi-sec.psk-flags",
                 "2",
                 "ipv4.method",
@@ -211,6 +239,22 @@ mod platform {
     }
 
     impl Network {
+        pub fn gateway(&self) -> Option<std::net::Ipv4Addr> {
+            if_addrs::get_if_addrs()
+                .ok()?
+                .into_iter()
+                .find_map(|iface| match iface.addr {
+                    if_addrs::IfAddr::V4(addr)
+                        if iface.name == self.device
+                            && matches!(addr.ip.octets(), [10, 42, _, 1])
+                            && addr.netmask.octets() == [255, 255, 255, 0] =>
+                    {
+                        Some(addr.ip)
+                    }
+                    _ => None,
+                })
+        }
+
         pub fn running(&self) -> Result<bool, String> {
             Ok(field(&self.device, "GENERAL.CON-UUID")? == self.profile)
         }

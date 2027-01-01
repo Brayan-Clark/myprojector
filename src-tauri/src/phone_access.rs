@@ -46,22 +46,61 @@ fn rule(
     Some(args)
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn shared_rule(pc: Ipv4Addr, interface: &str, remove: bool) -> Option<Vec<String>> {
+    let [10, 42, subnet, 1] = pc.octets() else {
+        return None;
+    };
+    if interface.is_empty()
+        || interface.starts_with('-')
+        || !interface
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        return None;
+    }
+    let mut args = vec![];
+    if remove {
+        args.push("delete".to_string());
+    }
+    let src = format!("10.42.{subnet}.0/24");
+    let dst = pc.to_string();
+    let port = super::REMOTE_PORT.to_string();
+    args.extend(
+        [
+            "allow", "in", "on", interface, "proto", "tcp", "from", &src, "to", &dst, "port", &port,
+        ]
+        .into_iter()
+        .map(String::from),
+    );
+    if !remove {
+        args.extend(["comment".to_string(), "MyProjector Hotspot".to_string()]);
+    }
+    Some(args)
+}
+
 #[cfg(target_os = "linux")]
-fn configure(pc: String, phone: String, remove: bool) -> Result<(), String> {
+fn configure(pc: String, phone: String, remove: bool, shared: bool) -> Result<(), String> {
     use std::{path::Path, process::Command};
     let pc = pc
         .parse::<Ipv4Addr>()
         .map_err(|_| "Adresse du PC invalide")?;
-    let phone = phone
-        .trim()
-        .parse::<Ipv4Addr>()
-        .map_err(|_| "Adresse du téléphone invalide")?;
-    let args = if_addrs::get_if_addrs().map_err(|e| e.to_string())?.into_iter().find_map(|iface| {
+    let args = if shared {
+        let device =
+            super::hotspot::shared_interface(pc).ok_or("Partage MyProjector absent ou modifié.")?;
+        shared_rule(pc, &device, remove).ok_or("Réseau de partage invalide.")?
+    } else {
+        let phone = phone
+            .trim()
+            .parse::<Ipv4Addr>()
+            .map_err(|_| "Adresse du téléphone invalide")?;
+        if_addrs::get_if_addrs().map_err(|e| e.to_string())?.into_iter().find_map(|iface| {
         match iface.addr {
             if_addrs::IfAddr::V4(addr) if addr.ip == pc => rule(pc, addr.netmask, &iface.name, phone, remove),
             _ => None,
         }
-    }).ok_or("Vérifiez les deux adresses. Le téléphone doit être sur le même réseau privé que le PC.")?;
+    }).ok_or("Vérifiez les deux adresses. Le téléphone doit être sur le même réseau privé que le PC.")?
+    };
     let ufw = "/usr/sbin/ufw";
     if !Path::new(ufw).is_file() {
         return Err("UFW absent. Consultez les réglages du pare-feu de ce PC.".into());
@@ -90,15 +129,18 @@ pub async fn phone_firewall(
     pc: String,
     phone: String,
     remove: bool,
+    shared: Option<bool>,
 ) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Action réservée à la régie".into());
     }
     #[cfg(target_os = "linux")]
     {
-        tauri::async_runtime::spawn_blocking(move || configure(pc, phone, remove))
-            .await
-            .map_err(|e| e.to_string())?
+        tauri::async_runtime::spawn_blocking(move || {
+            configure(pc, phone, remove, shared.unwrap_or(false))
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -110,6 +152,18 @@ pub async fn phone_firewall(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn temporary_access_point_only() {
+        let make = |ip: &str, dev, remove| shared_rule(ip.parse().unwrap(), dev, remove);
+        assert!(make("192.168.0.1", "wifi0", false).is_none());
+        assert!(make("10.42.0.2", "wifi0", false).is_none());
+        assert!(make("10.42.0.1", "--help", false).is_none());
+        assert_eq!(make("10.42.3.1","wifi0",false).unwrap().join(" "),"allow in on wifi0 proto tcp from 10.42.3.0/24 to 10.42.3.1 port 11224 comment MyProjector Hotspot");
+        assert_eq!(
+            make("10.42.3.1", "wifi0", true).unwrap().join(" "),
+            "delete allow in on wifi0 proto tcp from 10.42.3.0/24 to 10.42.3.1 port 11224"
+        );
+    }
     #[test]
     fn single_local_client() {
         let make = |ip: &str, remove| {

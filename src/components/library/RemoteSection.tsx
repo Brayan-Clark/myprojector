@@ -16,27 +16,36 @@ import {
 } from "lucide-react";
 import { ErrorBox, Spinner } from "./ui";
 
-function PhoneAccess({ url }: { url: string }) {
+function PhoneAccess({ url, shared = false }: { url: string; shared?: boolean }) {
   const [phone, setPhone] = useState("");
   const [result, setResult] = useState("");
   const [running, setRunning] = useState(false);
   const pc = new URL(url).hostname;
   async function apply(remove: boolean) {
-    const address = phone.trim();
-    if (!/^([0-9]{1,3}\.){3}[0-9]{1,3}$/.test(address)) {
+    const address = shared ? pc.slice(0, pc.lastIndexOf(".")) + ".0/24" : phone.trim();
+    if (!shared && !/^([0-9]{1,3}\.){3}[0-9]{1,3}$/.test(address)) {
       setResult("Entrez l’adresse IPv4 du téléphone, par exemple 192.168.1.32.");
       return;
     }
     setRunning(true);
     setResult("");
     try {
-      const action = remove ? "Retirer la règle" : "Autoriser cette adresse";
+      const action = remove ? "Retirer la règle" : shared ? "Autoriser le réseau du partage" : "Autoriser cette adresse";
       if (!await confirm(`${action} dans UFW ?\n${address} → ${pc} · TCP 11224\nLa règle persiste après la séance. Une adresse peut être réattribuée. Linux peut demander le mot de passe administrateur dans une fenêtre séparée.`, {title:"Pare-feu du PC",okLabel:action,cancelLabel:"Annuler"})) return;
-      await invoke("phone_firewall", { pc, phone: address, remove });
+      await invoke("phone_firewall", { pc, phone: address, remove, shared });
       setResult(remove ? "Règle retirée. Pour révoquer une connexion active, choisissez Bloquer." : "Règle enregistrée. Relancez la demande sur le téléphone puis choisissez son rôle.");
     } catch (error) { setResult(String(error)); }
     finally { setRunning(false); }
   }
+  if (shared) return <div className="rounded-lg bg-slate-900 p-3">
+    <strong className="text-amber-200">Le téléphone est connecté mais aucune demande n’arrive ?</strong>
+    <p className="my-2">Si UFW bloque la connexion, autorisez le réseau du partage vers {pc} sur le port TCP 11224. La règle reste active pour les prochains partages sur cette interface. Validez ensuite chaque téléphone dans la régie.</p>
+    <div className="flex flex-wrap gap-3">
+      <button disabled={running} className="rounded bg-indigo-600 px-3 py-2 text-white" onClick={() => void apply(false)}>Autoriser le partage dans UFW</button>
+      <button disabled={running} onClick={() => void apply(true)}>Retirer la règle du partage</button>
+    </div>
+    <p role="status">{running ? "Confirmez sur le PC…" : result}</p>
+  </div>;
   return <details className="mt-3 text-xs text-gray-300">
     <summary className="cursor-pointer font-semibold text-amber-200">Aucune demande reçue ? Pare-feu Linux</summary>
     <p className="my-2">Vérifiez le Wi-Fi et l’adresse du PC. Si UFW bloque le téléphone, saisissez son adresse Wi-Fi privée, affichée dans Adventools ou dans les détails du réseau Android.</p>
@@ -53,6 +62,7 @@ function PhoneAccess({ url }: { url: string }) {
 
 interface Hotspot {
   ssid: string;
+  gateway?: string;
   password: string;
 }
 interface RemoteStatus {
@@ -106,6 +116,21 @@ export function RemoteSection() {
     }, 2000);
     return () => window.clearInterval(timer);
   }, [status?.enabled, network, busy, wifiBusy, load]);
+
+  // Un changement de Wi-Fi depuis le bureau peut arrêter le partage hors de l’application.
+  useEffect(() => {
+    if (!network?.gateway || busy || wifiBusy || !status ||
+        status.urls.some(url => new URL(url).hostname === network.gateway)) return;
+    let active = true;
+    void invoke<Hotspot | null>("hotspot", { enabled: null }).then(current => {
+      if (active && !current) {
+        setNetwork(null);
+        setShowPassword(false);
+        setWifiError("Le réseau temporaire a été arrêté depuis le système.");
+      }
+    }).catch(e => { if (active) setWifiError(String(e)); });
+    return () => { active = false; };
+  }, [network, status, busy, wifiBusy]);
 
   async function toggleWifi() {
     setWifiBusy(true);
@@ -171,7 +196,7 @@ export function RemoteSection() {
             className="ml-auto flex items-center gap-2 rounded bg-indigo-600 px-3 py-2 font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
           >
             {wifiBusy && <Loader2 size={13} className="animate-spin" />}
-            {network
+            {wifiBusy ? "Modification du Wi-Fi…" : network
               ? "Arrêter le Wi-Fi"
               : "Créer le Wi-Fi et activer la télécommande"}
           </button>
@@ -182,7 +207,7 @@ export function RemoteSection() {
           <p>
             Sur le téléphone, rejoignez{" "}
             <strong className="font-mono text-white">{network.ssid}</strong>.
-            Acceptez de rester connecté même sans Internet.
+            Si Android signale « Sans Internet », choisissez de rester connecté puis revenez dans Adventools.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             Mot de passe Wi-Fi
@@ -201,7 +226,9 @@ export function RemoteSection() {
               size={148} marginSize={4} title="Rejoindre le Wi-Fi temporaire" />
             <span>Scannez avec l’appareil photo pour rejoindre ce Wi-Fi. Gardez ce QR privé.</span>
           </div>}
-          <p>Une fois connecté, ouvrez Adventools → Outils → MyProjector. Utilisez le code de session ci-dessous pour demander l’accès.</p>
+          {status.enabled ? <p>Ouvrez Adventools → Outils → MyProjector → Projection. {network.gateway && <>Adresse du PC <strong>{network.gateway}:11224</strong>. </>}Utilisez le code de session ci-dessous, différent du mot de passe Wi-Fi.</p>
+            : <p>Activez la télécommande en haut de cette page pour recevoir les demandes.</p>}
+          {network.gateway && <PhoneAccess shared url={`http://${network.gateway}:11224`}/>}
         </>
       ) : (
         supported && (
@@ -305,8 +332,8 @@ export function RemoteSection() {
                       <p className="mt-2">Vérifiez que le PC et le téléphone utilisent le même réseau privé de confiance. Dans Sécurité Windows → Pare-feu et protection réseau → Autoriser une application à travers le pare-feu, cliquez sur Modifier les paramètres et autorisez MyProjector uniquement sur les réseaux privés.</p>
                     </details>
                   )}
-                  {status.urls.map((u) => (
-                    <div key={u}><p className="text-teal-200 text-xs font-bold">{isTunnel(u) ? "VPN · Tailscale" : "Réseau local"}</p><div className="flex flex-wrap items-center gap-3">
+                  {[...status.urls].sort((a,b) => Number(new URL(b).hostname === network?.gateway) - Number(new URL(a).hostname === network?.gateway)).map((u) => (
+                    <div key={u}><p className="text-teal-200 text-xs font-bold">{new URL(u).hostname === network?.gateway ? "Wi-Fi MyProjector" : isTunnel(u) ? "VPN · Tailscale" : "Réseau local"}</p><div className="flex flex-wrap items-center gap-3">
                       <QRCodeSVG
                         value={mobile ? `adventools://utiles/projector?pc=${encodeURIComponent(u)}` : u}
                         size={116}
