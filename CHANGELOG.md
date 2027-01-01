@@ -1,11 +1,12 @@
 # Journal des modifications
 
-## 0.6.6 — Connexion d’Adventools au partage Wi-Fi Linux
+## 0.6.7 — Connexion d’Adventools au partage Wi-Fi Linux
 
+- Mise à jour de sécurité des dépendances Rust zbus et zvariant. La version 0.6.6 est restée en test interne.
 - Le point d’accès temporaire Linux utilise WPA2 avec chiffrement AES pour améliorer la connexion des téléphones Android.
 - Dans **Bibliothèque → Télécommande**, l’adresse du partage apparaît en premier avec son QR. Si Android signale une absence d’Internet, choisissez de rester connecté.
 - Si UFW bloque les demandes, **Autoriser le partage dans UFW** permet de créer une règle limitée au réseau du partage, à son interface et au port TCP 11224 du PC. La règle persiste et peut être retirée depuis le même panneau. Chaque téléphone doit toujours être validé individuellement.
-- La régie signale si le partage est interrompu depuis Linux. Consultez le [guide du partage Wi-Fi](https://github.com/Brayan-Clark/myprojector/blob/v0.6.6/docs/EVENEMENTS.md#créer-un-wi-fi-local-sous-linux).
+- La régie signale si le partage est interrompu depuis Linux. Consultez le [guide du partage Wi-Fi](https://github.com/Brayan-Clark/myprojector/blob/v0.6.7/docs/EVENEMENTS.md#créer-un-wi-fi-local-sous-linux).
 
 ## 0.6.5 — Préparation en équipe et régie à distance
 
